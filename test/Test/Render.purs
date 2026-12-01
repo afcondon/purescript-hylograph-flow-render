@@ -31,6 +31,7 @@ import Test.Render.Tree as Tree
 import Test.Render.Unfold as Unfold
 import Test.Render.Ranked as Ranked
 import Test.Render.RankedTree as RankedTree
+import Test.Render.Flags as Flags
 
 held :: String -> Metrics -> Widths Number -> Projection Number -> Effect Unit
 held name metrics widths p = do
@@ -106,4 +107,5 @@ main = do
   Legible.suite
   Ranked.suite
   RankedTree.suite
+  Flags.suite
   log "render: all green"

@@ -71,7 +71,7 @@ suite = do
       Just root -> do
         let drawn = rowsDrawn root
         expect ("seed " <> show seed <> ": the table is drawn over the outlines and under the edges, in the one SVG")
-          (layers root == [ "flow-outlines", "flow-ties", "flow-beneath", "flow-edges", "flow-nodes" ])
+          (layers root == [ "flow-outlines", "flow-ties", "flow-beneath", "flow-edges", "flow-nodes", "flow-flags" ])
         expect ("seed " <> show seed <> ": a drawn row for each of the table's " <> show (Array.length found.rows) <> " rows, in order, each at its row")
           (Array.length drawn == Array.length found.rows && all identity (Array.zipWith (\r d -> attribute "data-row" d == Just (show r.row)) found.rows drawn))
         expect ("seed " <> show seed <> ": each heading row is its group's, and each other row carries its element's key")
@@ -94,7 +94,7 @@ suite = do
       found = table defaultSpacing (plan defaultOptions given p) columnsOf
       layersOf drawn = maybe [] layers (rootOf drawn)
     expect ("seed " <> show seed <> ": the layered tree's layers are the ranked tree's, table and all")
-      (layersOf (treeWith plainDress plainDecoration layered) == layersOf (rankedTree plainDress plainDecoration { table: found, shown: 1.0 } rankedLaid) && layersOf (treeWith plainDress plainDecoration layered) == [ "flow-outlines", "flow-ties", "flow-beneath", "flow-edges", "flow-nodes" ])
+      (layersOf (treeWith plainDress plainDecoration layered) == layersOf (rankedTree plainDress plainDecoration { table: found, shown: 1.0 } rankedLaid) && layersOf (treeWith plainDress plainDecoration layered) == [ "flow-outlines", "flow-ties", "flow-beneath", "flow-edges", "flow-nodes", "flow-flags" ])
 
   log "render: a row tells its gestures"
   do

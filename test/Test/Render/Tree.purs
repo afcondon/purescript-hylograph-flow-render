@@ -40,7 +40,7 @@ type Picture = { root :: Realized, outlines :: Array Realized, edges :: Array Re
 pictureOf :: forall wire. Decoration wire -> Layout wire -> Either String Picture
 pictureOf decoration laid = realize (tree decoration laid) >>= case _ of
   -- the ties and what is beneath (0.8: always there) are not this reading's
-  [ root ] -> case Array.filter (\layer -> not (hasClass "flow-ties" layer || hasClass "flow-beneath" layer)) (children root) of
+  [ root ] -> case Array.filter (\layer -> not (hasClass "flow-ties" layer || hasClass "flow-beneath" layer || hasClass "flow-flags" layer)) (children root) of
     [ outlineGroup, edgeGroup, nodeGroup ]
       | hasClass "flow-outlines" outlineGroup && hasClass "flow-edges" edgeGroup && hasClass "flow-nodes" nodeGroup -> Right { root, outlines: children outlineGroup, edges: children edgeGroup, nodes: children nodeGroup }
     _ -> Left "the root has not exactly the group of outlines, then the group of edges, then the group of nodes"

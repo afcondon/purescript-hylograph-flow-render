@@ -129,6 +129,8 @@ module Hylograph.Flow.Render.Tree
   , plainDress
   , roomFor
   , treeWith
+  , fitted
+  , flagInk
   ) where
 
 import Prelude
@@ -394,6 +396,14 @@ tree = treeLabelled Within
 -- | in every tree, empty or not, so that a page that draws one layout and
 -- | then another into one container (a HATS `rerender`, which matches the
 -- | root's children by place) finds each layer where it was.
+-- |
+-- | 0.8: `flagged`, elements a reader is to look at (a law that fails
+-- | there, say): each drawn with one mark whatever the engine, in a
+-- | `g.flow-flags` over the nodes, which is in every tree, empty or not. A
+-- | node is ringed (a `path.flow-flag` round its box, 4 px out); a ribbon
+-- | that carries a flagged item, or is a flagged wire, has a diamond at
+-- | the middle of its line. Each says which element in `data-key`
+-- | (`keyName`) and takes no pointer.
 type Dress =
   { labels :: Labels
   , marks :: Boolean
@@ -401,12 +411,87 @@ type Dress =
   , headings :: Boolean
   , groupNames :: GroupNames
   , beneath :: Array Tree
+  , flagged :: Array ElementKey
   }
+
+-- | The ink of a flag (`Dress.flagged`). A page with a stylesheet says
+-- | it again (`path.flow-flag`).
+flagInk :: String
+flagInk = "#b0127a"
+
+-- | A ring 4 px out round a box, its corners rounded.
+ringAround :: Engine.Box -> String
+ringAround box =
+  let
+    x0 = box.x - 4.0
+    y0 = box.y - 4.0
+    x1 = box.x + box.width + 4.0
+    y1 = box.y + box.height + 4.0
+    r = min 3.0 (min ((x1 - x0) / 2.0) ((y1 - y0) / 2.0))
+    at x y = show x <> "," <> show y
+  in
+    "M" <> at (x0 + r) y0 <> " L" <> at (x1 - r) y0 <> " Q" <> at x1 y0 <> " " <> at x1 (y0 + r)
+      <> " L" <> at x1 (y1 - r) <> " Q" <> at x1 y1 <> " " <> at (x1 - r) y1
+      <> " L" <> at (x0 + r) y1 <> " Q" <> at x0 y1 <> " " <> at x0 (y1 - r)
+      <> " L" <> at x0 (y0 + r) <> " Q" <> at x0 y0 <> " " <> at (x0 + r) y0 <> " Z"
+
+-- | A diamond 6 px from its middle to each corner.
+diamondAt :: Route.Point -> String
+diamondAt p =
+  let
+    at x y = show x <> "," <> show y
+  in
+    "M" <> at p.x (p.y - 6.0) <> " L" <> at (p.x + 6.0) p.y <> " L" <> at p.x (p.y + 6.0) <> " L" <> at (p.x - 6.0) p.y <> " Z"
+
+-- | The point half way along a route's line.
+middleOf :: Route -> Maybe Route.Point
+middleOf route =
+  let
+    points = Route.flatten route
+    legs = Array.zipWith (\a b -> { a, b, long: Route.distance a b }) points (Array.drop 1 points)
+    whole = Array.foldl (\total leg -> total + leg.long) 0.0 legs
+    half = whole / 2.0
+  in
+    if whole <= 0.0 then Array.head points
+    else
+      ( Array.foldl
+          ( \state leg -> case state.found of
+              Just _ -> state
+              Nothing ->
+                if leg.long > 0.0 && state.gone + leg.long >= half then
+                  let part = (half - state.gone) / leg.long
+                  in state { found = Just { x: leg.a.x + (leg.b.x - leg.a.x) * part, y: leg.a.y + (leg.b.y - leg.a.y) * part } }
+                else state { gone = state.gone + leg.long }
+          )
+          { gone: 0.0, found: Nothing }
+          legs
+      ).found
+
+-- | A tree drawn to a width (0.8): the tree of a layout (`treeWith`,
+-- | `Ranked.Tree.rankedTree`) inside an `svg.fitted` whose view is the
+-- | tree's whole picture (2 px out on every side of the layout), scaled to
+-- | the width given and never enlarged. A page that draws into a column of
+-- | some width puts this round its tree; the tree itself is unchanged.
+fitted :: forall wire. Number -> Layout wire -> Tree -> Tree
+fitted width laid inner =
+  let
+    outerWidth = laid.width + 4.0
+    outerHeight = laid.height + 4.0
+    scale = if outerWidth > 0.0 && width > 0.0 then min 1.0 (width / outerWidth) else 1.0
+  in
+    elem SVG
+      [ staticStr "class" "fitted"
+      , staticStr "data-scale" (show scale)
+      , Friendly.viewBox 0.0 0.0 outerWidth outerHeight
+      , Friendly.width (outerWidth * scale)
+      , Friendly.height (outerHeight * scale)
+      ]
+      [ inner ]
 
 -- | Labels within their boxes, and nothing of 0.7's or 0.8's: `tree`'s own
 -- | dress.
 plainDress :: Dress
-plainDress = { labels: Within, marks: false, seams: [], headings: false, groupNames: OnOutlines, beneath: [] }
+plainDress = { labels: Within, marks: false, seams: [], headings: false, groupNames: OnOutlines, beneath: [], flagged: [] }
 
 -- | The tree with each node's label written where it is told (0.6):
 -- | `tree` is `treeLabelled Within`. (Not a field of `Decoration`, so that
@@ -444,9 +529,45 @@ treeWith dress decoration laid =
           [ elem Group [ staticStr "class" "flow-nodes" ]
               [ forEach "flow-nodes" Group laid.nodes (\n -> show n.index <> " " <> keyName n.node.key) nodeMark ]
           ]
+        <>
+          -- (0.8) always there, as the ties and beneath are
+          [ elem Group [ staticStr "class" "flow-flags" ]
+              [ forEach "flow-flags" Path flags _.id flagMark ]
+          ]
     )
   where
   labels = dress.labels
+
+  -- the elements flagged, as drawn: nodes ringed, ribbons with a diamond
+  isFlagged key = Array.elem key dress.flagged
+  flags =
+    ( Array.filter (\n -> isFlagged n.node.key) laid.nodes <#> \n ->
+        { id: "node " <> show n.index, key: n.node.key, drawn: ringAround n.box }
+    )
+      <> Array.mapMaybe
+        ( \e -> do
+            key <- Array.find isFlagged (edgeKeys e.edge)
+            middle <- middleOf e.route
+            pure { id: "edge " <> show e.index, key, drawn: diamondAt middle }
+        )
+        laid.edges
+
+  edgeKeys :: Edge wire -> Array ElementKey
+  edgeKeys edge = edge.via <> (NonEmptyArray.toArray edge.wires <#> \wire -> WireKey wire.id)
+
+  flagMark :: { id :: String, key :: ElementKey, drawn :: String } -> Tree
+  flagMark found =
+    elem Path
+      [ staticStr "class" "flow-flag"
+      , staticStr "data-key" (keyName found.key)
+      , Friendly.d found.drawn
+      , Friendly.fill "none"
+      , Friendly.stroke flagInk
+      , Friendly.strokeWidth 2.0
+      , staticStr "stroke-linejoin" "round"
+      , staticStr "pointer-events" "none"
+      ]
+      []
 
   -- each outline with which of its group's it is
   runs = runsOf laid.outlines
