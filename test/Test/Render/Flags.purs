@@ -20,7 +20,8 @@ import Data.String as String
 import Data.String.Pattern (Pattern(..), Replacement(..))
 import Effect (Effect)
 import Effect.Console (log)
-import Hylograph.Flow (Drawing(..), ElementKey(..), project)
+import Hylograph.Flow (Drawing(..), ElementKey(..), Projection, StepId(..), project)
+import Hylograph.Flow.Render.Morph (intact)
 import Hylograph.Flow.Grouping (collapse)
 import Hylograph.Flow.Render.Engine (Direction(..), Engine, plainPicture, run)
 import Hylograph.Flow.Render.Ranked (defaultOptions, ranked)
@@ -123,6 +124,18 @@ suite = do
           (rootOf (treeWith plainDress { flagged = keys } plainDecoration (run engine plainPicture p)))
     expect "the one flag is drawn alike by the layered, the Sankey and the ranked engine (class, key, ink, weight)"
       (Array.length keys == 1 && Array.length (Array.nub kinds) == 1 && map Array.length kinds == [ 1, 1, 1 ])
+
+  log "render: intact holds of a layout with no edges, and of one with no nodes"
+  do
+    let
+      lone = { nodes: [ { key: StepKey (StepId "a"), label: "a", inputs: [], outputs: [] } ], edges: [] }
+      nothing = { nodes: [], edges: [] } :: Projection (Array Number)
+    expect "a projection of one node and no edges, laid out, is intact"
+      (intact lone (run (sankey defaultMetrics quantity) plainPicture lone))
+    expect "an empty projection, laid out, is intact"
+      (intact nothing (run (sankey defaultMetrics quantity) plainPicture nothing))
+    expect "a layout that lost its one node is not"
+      (not (intact lone (run (sankey defaultMetrics quantity) plainPicture nothing)))
 
   log "render: fitted scales a tree to a width and never enlarges it"
   for_ (Array.range 1 10) \seed -> do

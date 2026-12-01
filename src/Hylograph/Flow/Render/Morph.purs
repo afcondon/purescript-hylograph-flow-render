@@ -173,8 +173,11 @@ distance a b = sqrt ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y))
 intact :: forall wire. Projection wire -> Layout wire -> Boolean
 intact projection laid =
   map _.node.key laid.nodes == map _.key projection.nodes
-    && map _.index laid.nodes == Array.range 0 (Array.length projection.nodes - 1)
-    && map _.index laid.edges == Array.range 0 (Array.length projection.edges - 1)
+    && map _.index laid.nodes == upTo (Array.length projection.nodes)
+    && map _.index laid.edges == upTo (Array.length projection.edges)
+  where
+  -- 0 to n - 1; none for n of 0 (`Array.range 0 (-1)` is [0, -1])
+  upTo n = if n <= 0 then [] else Array.range 0 (n - 1)
 
 -- ---------------------------------------------------------------------------
 -- Opening a group in a ranked drawing
