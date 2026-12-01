@@ -29,7 +29,7 @@ import Hylograph.Flow.Render.Laws (check, promiseFaults)
 import Hylograph.Flow.Render.Morph (Way(..), frameAt, intact, morph)
 import Hylograph.Flow.Render.Ranked (defaultOptions, ranked) as Ranked
 import Hylograph.Flow.Render.Route (Ink(..), Route(..), inkBreadth)
-import Hylograph.Flow.Render.Sankey (Widths(..), defaultMetrics, sankey)
+import Hylograph.Flow.Render.Sankey (Widths(..), bundled, defaultMetrics, sankey)
 import Hylograph.Flow.Render.Text (wrapWords)
 import Hylograph.Flow.Render.Tree (Bands(..), fitted, leastScale, plainDecoration, plainDress, treeWith)
 import Hylograph.Flow.Render.Unfold (unfolding)
@@ -122,6 +122,26 @@ suite = do
       (ribbonsHold sankeyLaid unfoldLaid && ribbonsHold unfoldLaid sankeyLaid)
     expect ("seed " <> show seed <> ": Sankey to ranked lines, every ribbon's breadth goes one way only, from its ribbon to the line")
       (monotone sankeyLaid rankedLaid)
+
+  log "render: the bundled Sankey engine: edges between one pair are one ribbon, each placed"
+  for_ (Array.range 1 30) \seed -> do
+    let m = made seed
+    for_ (cutsOf m.grouping) \closed -> do
+      let
+        p = project Steps (collapse m.grouping closed m.flow)
+        picture = plainPicture { groups = Just { grouping: m.grouping, closed } }
+      for_ [ LeftToRight, TopDown ] \direction -> do
+        let
+          engine = bundled direction sankeyMetrics quantity
+          laid = run engine picture p
+        expectNone ("seed " <> show seed <> ", " <> show (Set.size closed) <> " closed, " <> show direction <> ": the bundled Sankey engine holds every general law and its four promises")
+          (map (\fault -> show fault.law <> ": " <> fault.words) (check engine picture p laid))
+  for_ subjects \subject -> do
+    let
+      p = project Steps subject.flow
+      engine = bundled LeftToRight broad weighty
+    expectNone (subject.name <> ": bundled at 60 pixels a unit, every law and promise, turned back or not")
+      (map (\fault -> show fault.law <> ": " <> fault.words) (check engine plainPicture p (run engine plainPicture p)))
 
   log "render: the abacus engine"
   for_ (Array.range 1 30) \seed -> do

@@ -139,6 +139,7 @@ module Hylograph.Flow.Render.Sankey
   , sankey
   , sankeyToward
   , filling
+  , bundled
   , stoodOnEnd
   ) where
 
@@ -150,7 +151,7 @@ import Data.Foldable (foldl, sum)
 import Data.Int (toNumber)
 import Data.Map (Map)
 import Data.Map as Map
-import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Number (isFinite)
 import Data.Set as Set
 import Data.Traversable (for)
@@ -234,13 +235,106 @@ filling length metrics widths = Engine
   , promises: [ FlowsForward, LayersAligned, WidthsConserved { pixelsPerUnit: metrics.unit, unitsOf: widthOf widths }, LiesFlat ]
   , layout: \given projection ->
       let
-        once = laidOut LeftToRight metrics widths given projection
+        once = bundledOut LeftToRight metrics widths given projection
         layers = Array.length (Array.nub (Array.mapMaybe _.layer once.nodes))
         missing = length - once.width
       in
-        if layers >= 1 && missing > 0.5 then laidOut LeftToRight (metrics { layerGap = metrics.layerGap + missing / toNumber layers }) widths given projection
+        if layers >= 1 && missing > 0.5 then bundledOut LeftToRight (metrics { layerGap = metrics.layerGap + missing / toNumber layers }) widths given projection
         else once
   }
+
+-- | The Sankey engine with the edges between one pair of nodes laid out as
+-- | one bundle (0.8): one row of the Sankey layout for every pair, as broad
+-- | as its edges together, and each edge placed in it, beside the next, in
+-- | the projection's order. So edges that join the same two nodes are one
+-- | ribbon as broad as all of them, with no gap and no lane between them,
+-- | and still each edge is placed, and drawn, once: a morph tracks every
+-- | one. Where the plain engine gives each a row, a long edge takes a lane
+-- | of its own in every layer it passes, a node's gap from the next: the
+-- | comb of parallel lines a layered drawing of many items between two
+-- | steps made. An edge of a bundle turned back runs round the bundle's
+-- | turns, on the inside or the outside by where it stands in it, so the
+-- | bundle lies flat as its edges do. `Plain` widths are not bundled (each
+-- | is a hairline in a place of its own). The promises are the Sankey
+-- | engine's; `filling` is bundled.
+bundled :: forall wire. Direction -> Metrics -> Widths wire -> Engine wire
+bundled direction metrics widths = Engine
+  { name: case direction of
+      LeftToRight -> "sankey, bundled"
+      TopDown -> "sankey, top-down, bundled"
+  , promises: [ FlowsForward, LayersAligned, WidthsConserved { pixelsPerUnit: metrics.unit, unitsOf: widthOf widths }, LiesFlat ]
+  , layout: bundledOut direction metrics widths
+  }
+
+bundledOut :: forall wire. Direction -> Metrics -> Widths wire -> Picture -> Projection wire -> Layout wire
+bundledOut direction metrics widths given projection = case widths of
+  Plain -> laidOut direction metrics widths given projection
+  Sankey _ ->
+    let
+      -- the pairs in the order they are first met, each with its edges
+      pairs = foldl (\acc (Tuple index edge) -> case Map.lookup (Tuple edge.from edge.to) acc.at of
+          Just place -> acc { members = Map.insertWith (<>) place [ index ] acc.members }
+          Nothing -> { at: Map.insert (Tuple edge.from edge.to) (Array.length acc.order) acc.at, order: Array.snoc acc.order index, members: Map.insert (Array.length acc.order) [ index ] acc.members })
+        { at: Map.empty, order: [], members: Map.empty }
+        (Array.mapWithIndex Tuple projection.edges)
+      membersOf place = fromMaybe [] (Map.lookup place pairs.members)
+      edgeAt index = Array.index projection.edges index
+      breadthOf index = maybe 0.0 (\edge -> metrics.unit * widthOf widths edge) (edgeAt index)
+      merged = projection
+        { edges = Array.catMaybes $ Array.mapWithIndex (\place first -> edgeAt first <#> \edge -> edge { wires = foldl (\ws i -> maybe ws (\e -> ws <> e.wires) (edgeAt i)) edge.wires (Array.drop 1 (membersOf place)) }) pairs.order }
+      together = Map.fromFoldable (Array.mapWithIndex (\place _ -> Tuple place (sum (map (\i -> maybe 0.0 (widthOf widths) (edgeAt i)) (membersOf place)))) pairs.order)
+      laid = laidOut direction metrics (Sankey \edge -> fromMaybe 0.0 (Map.lookup (Tuple edge.from edge.to) pairs.at >>= \place -> Map.lookup place together)) given merged
+      across = case direction of
+        LeftToRight -> \p d -> p { y = p.y + d }
+        TopDown -> \p d -> p { x = p.x + d }
+      expanded = laid.edges >>= \placed ->
+        let
+          members = membersOf placed.index
+          whole = sum (map breadthOf members)
+          offsets = (foldl (\acc i -> { at: acc.at + breadthOf i, found: Array.snoc acc.found (Tuple i (acc.at + breadthOf i / 2.0 - whole / 2.0)) }) { at: 0.0, found: [] } members).found
+        in
+          Array.catMaybes $ offsets <#> \(Tuple i d) -> edgeAt i <#> \edge ->
+            { index: i, edge, course: placed.course, route: memberRoute direction across placed.course d (breadthOf i) placed.route }
+    in
+      laid { edges = Array.sortWith _.index expanded }
+
+-- | One edge of a bundle: the bundle's route moved `d` across the flow and
+-- | as broad as the edge; turned back, round turns `d` tighter (`d` is to
+-- | the inside of every turn, which all turn one way).
+memberRoute :: Direction -> (Point -> Number -> Point) -> Course -> Number -> Number -> Route -> Route
+memberRoute direction across course d breadth = case _ of
+  Ribbon ribbon -> case course of
+    Forward -> Ribbon ribbon
+      { from = across ribbon.from d
+      , pieces = ribbon.pieces <#> case _ of
+          Straight to -> Straight (across to d)
+          Curved c -> Curved { leaving: across c.leaving d, arriving: across c.arriving d, to: across c.to d }
+      , breadth = breadth
+      }
+    Backward ->
+      let
+        flat = case direction of
+          LeftToRight -> ribbon
+          TopDown -> case Route.transpose (Ribbon ribbon) of
+            Ribbon r -> r
+            _ -> ribbon
+        pieces = NonEmptyArray.toArray flat.pieces
+        endOf = case _ of
+          Straight to -> to
+          Curved c -> c.to
+        turned = fromMaybe (Ribbon ribbon) do
+          down <- endOf <$> Array.index pieces 1
+          channel <- endOf <$> Array.index pieces 3
+          let
+            radius = down.y - flat.from.y
+            finish = Route.end (Ribbon flat)
+            line = Route.turnedBack { from: flat.from { y = flat.from.y + d }, to: finish { y = finish.y + d }, under: channel.y - d, radius: radius - d }
+          pure (Ribbon flat { from = line.from, pieces = line.pieces, breadth = breadth })
+      in
+        case direction of
+          LeftToRight -> turned
+          TopDown -> Route.transpose turned
+  other -> other
 
 -- | A box of the Sankey layout to be ordered: a node or a waypoint.
 -- | `centre`: where the first pass put its middle; `Nothing` for a node it
