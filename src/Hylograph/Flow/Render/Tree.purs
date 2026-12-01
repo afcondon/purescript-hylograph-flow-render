@@ -87,8 +87,8 @@
 -- | svg.flow[data-direction=left-to-right|top-down]
 -- |   g.flow-outlines > g.flow-outline[data-group][data-depth][data-run]
 -- |                       > rect.flow-outline-box, rect.flow-outline-tab, text.flow-outline-label[.flow-group-name]
--- |   g.flow-ties? > path.flow-tie[data-group]                      (where a group has several outlines)
--- |   g.flow-beneath? > (the caller's: Dress.beneath, 0.8)
+-- |   g.flow-ties > path.flow-tie[data-group]*                      (where a group has several outlines; the group always, 0.8)
+-- |   g.flow-beneath > (the caller's: Dress.beneath; 0.8, always there)
 -- |   g.flow-marks? > path.flow-direction[data-edge] | path.flow-scale-break[data-edge]   (Dress.marks)
 -- |   (in a node, Dress.seams:) rect.flow-seam*, rect.flow-only[data-only=receives|gives][data-part]*
 -- |   (Dress.headings:) text.flow-label.flow-group-name on a closed top-level group; .flow-part-name on a part's label
@@ -390,7 +390,10 @@ tree = treeLabelled Within
 -- | (`GroupNames`); `beneath`, trees of the caller's drawn over the
 -- | outlines and under the edges, in the layout's coordinates (the ranked
 -- | engine's table: `Hylograph.Flow.Render.Ranked.Tree`), in a
--- | `g.flow-beneath` that is there only where there are any.
+-- | `g.flow-beneath`. Since 0.8 `g.flow-ties` and `g.flow-beneath` are
+-- | in every tree, empty or not, so that a page that draws one layout and
+-- | then another into one container (a HATS `rerender`, which matches the
+-- | root's children by place) finds each layer where it was.
 type Dress =
   { labels :: Labels
   , marks :: Boolean
@@ -425,8 +428,13 @@ treeWith dress decoration laid =
     ( [ elem Group [ staticStr "class" "flow-outlines" ]
           [ forEach "flow-outlines" Group runs (\found -> groupName found.outline.group <> (if found.run == 0 then "" else "#" <> show found.run)) outlineMark ]
       ]
-        <> (if Array.null ties then [] else [ elem Group [ staticStr "class" "flow-ties" ] [ forEach "flow-ties" Path ties _.key tieMark ] ])
-        <> (if Array.null dress.beneath then [] else [ elem Group [ staticStr "class" "flow-beneath" ] dress.beneath ])
+        -- (0.8) always there, empty or not, so that every tree has the
+        -- same layers in the same places: a HATS rerender matches an
+        -- element to the one at its place among its siblings, whatever it
+        -- is, so a layer that came and went with its content would put the
+        -- next tree's edges into this tree's ties
+        <> [ elem Group [ staticStr "class" "flow-ties" ] [ forEach "flow-ties" Path ties _.key tieMark ] ]
+        <> [ elem Group [ staticStr "class" "flow-beneath" ] dress.beneath ]
         <>
           [ elem Group [ staticStr "class" "flow-edges" ]
               [ forEach "flow-edges" Path laid.edges (show <<< _.index) edgeMark ]

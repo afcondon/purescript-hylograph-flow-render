@@ -12,7 +12,7 @@ import Data.Array as Array
 import Data.Either (Either(..))
 import Data.Foldable (all, for_)
 import Data.Int as Int
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Number (abs)
 import Data.Number as Number
 import Data.Set as Set
@@ -71,7 +71,7 @@ suite = do
       Just root -> do
         let drawn = rowsDrawn root
         expect ("seed " <> show seed <> ": the table is drawn over the outlines and under the edges, in the one SVG")
-          (layers root == [ "flow-outlines", "flow-beneath", "flow-edges", "flow-nodes" ] || layers root == [ "flow-outlines", "flow-ties", "flow-beneath", "flow-edges", "flow-nodes" ])
+          (layers root == [ "flow-outlines", "flow-ties", "flow-beneath", "flow-edges", "flow-nodes" ])
         expect ("seed " <> show seed <> ": a drawn row for each of the table's " <> show (Array.length found.rows) <> " rows, in order, each at its row")
           (Array.length drawn == Array.length found.rows && all identity (Array.zipWith (\r d -> attribute "data-row" d == Just (show r.row)) found.rows drawn))
         expect ("seed " <> show seed <> ": each heading row is its group's, and each other row carries its element's key")
@@ -82,6 +82,19 @@ suite = do
           ( Array.filter (hasClass "flow-node") (everything root) # all \n -> hasClass "flow-unlabelled" n && Array.null (Array.filter (hasClass "flow-label") (everything n)))
         expect ("seed " <> show seed <> ": every outline is drawn, with no label of its own")
           (Array.length (Array.filter (hasClass "flow-outline") (everything root)) == Array.length laid.outlines && Array.null (Array.filter (hasClass "flow-outline-label") (everything root)))
+
+  log "render: every tree has the same layers, so one drawn over another in one container finds each where it was"
+  for_ (Array.range 1 10) \seed -> do
+    let
+      m = made seed
+      p = project Both m.flow
+      given = plainPicture { groups = Just { grouping: m.grouping, closed: Set.empty } }
+      layered = run (sankeyToward TopDown defaultMetrics Plain) given p
+      rankedLaid = run (ranked defaultOptions) given p
+      found = table defaultSpacing (plan defaultOptions given p) columnsOf
+      layersOf drawn = maybe [] layers (rootOf drawn)
+    expect ("seed " <> show seed <> ": the layered tree's layers are the ranked tree's, table and all")
+      (layersOf (treeWith plainDress plainDecoration layered) == layersOf (rankedTree plainDress plainDecoration { table: found, shown: 1.0 } rankedLaid) && layersOf (treeWith plainDress plainDecoration layered) == [ "flow-outlines", "flow-ties", "flow-beneath", "flow-edges", "flow-nodes" ])
 
   log "render: a row tells its gestures"
   do

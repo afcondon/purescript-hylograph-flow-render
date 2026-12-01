@@ -28,9 +28,9 @@
 -- |   > g.flow-table-heading[data-row][data-group][data-depth] > rect.flow-table-ground, text.flow-table-name
 -- |   | g.flow-table-row[data-row][data-key][data-mark?][data-start?][data-end?]
 -- |       > rect.flow-table-ground,
--- |         ( text.flow-cell-words | text.flow-cell-count
--- |         | rect.flow-mark[data-mark-of] text.flow-mark-name
--- |         | rect.flow-bar[.flow-bar-open] )*
+-- |         g.flow-cell[data-column] > ( text.flow-cell-words | text.flow-cell-count
+-- |                                    | rect.flow-mark[data-mark-of] text.flow-mark-name
+-- |                                    | rect.flow-bar[.flow-bar-open] )?   (one for each column)
 -- | ```
 -- |
 -- | `data-key` is the row's element's key (`Tree.keyName`); `data-mark` the
@@ -200,7 +200,12 @@ tableTree notify laid found =
                   Just bar -> [ staticStr "data-start" (show bar.start), staticStr "data-end" (maybe "" show bar.end) ]
                   Nothing -> [])
             )
-            ([ ground r ] <> Array.concat (Array.zipWith (cellMarks r) t.columns r.cells))
+            ([ ground r ] <> Array.zipWith (cellOf r) t.columns r.cells)
+
+  -- a group for each column, whatever its cell, so that a row redrawn
+  -- finds each cell in its place
+  cellOf :: TableRow -> PlacedColumn -> Cell -> Tree
+  cellOf r c cell = elem Group [ staticStr "class" "flow-cell", staticStr "data-column" c.name ] (cellMarks r c cell)
 
   words :: String -> TableRow -> PlacedColumn -> String -> String -> Tree
   words className r c colour content =

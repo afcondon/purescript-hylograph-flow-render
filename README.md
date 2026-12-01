@@ -260,7 +260,8 @@ What is drawn, for a stylesheet or a test to find:
 svg.flow[data-direction=left-to-right|top-down]
   g.flow-outlines > g.flow-outline[data-group][data-depth]
                       > rect.flow-outline-box, rect.flow-outline-tab, text.flow-outline-label
-  g.flow-beneath? > (Dress.beneath, 0.8: the ranked table,
+  g.flow-ties > path.flow-tie[data-group]*  (0.8: always there)
+  g.flow-beneath > (Dress.beneath; 0.8, always there: the ranked table,
                      g.flow-table > g.flow-table-heading[data-group] | g.flow-table-row[data-key][data-mark][data-start][data-end])
   g.flow-edges > path.flow-edge.flow-ribbon|.flow-polyline|.flow-spline
                    .flow-band|.flow-hairline[.flow-backward][.flow-swept][data-edge][data-from][data-to]
@@ -291,6 +292,12 @@ room (`roomFor`), so a dot has none and a box shrinking to a dot loses
 them; `GroupNames.Elsewhere` leaves an open group's name to the table's
 heading row. The table's rows and cells are the renderer's to draw; what
 each column holds is the caller's.
+
+**Every tree has the same layers.** `g.flow-ties` and `g.flow-beneath` are
+in every tree, empty or not (they came and went with their content), since
+a HATS `rerender` matches an element to whatever is at its place among its
+siblings: drawing a ranked layout over a layered one in one container put
+the table into the old edges' group.
 
 ## Changes in 0.7.0
 
