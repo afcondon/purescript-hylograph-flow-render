@@ -1,7 +1,8 @@
 -- | The table beside the ranked engine's lanes (0.8): one row of it for
 -- | each row of the lanes, at the same height, so that the two share one
--- | row height and one scroll. Pure: what each cell says, and where; the
--- | page draws it.
+-- | row height and one scroll. Pure: what each cell says, and where. It is
+-- | drawn by `Hylograph.Flow.Render.Ranked.Tree` (0.8), in the same HATS
+-- | tree as the lanes.
 -- |
 -- | The columns are the caller's (`Column`): a name, a breadth, and what a
 -- | row's cell says given the nodes of the row (its node, and the items
@@ -27,6 +28,7 @@ import Prelude
 import Data.Array as Array
 import Data.Foldable (foldl, maximum, minimum)
 import Data.Maybe (Maybe(..), fromMaybe)
+import Hylograph.Flow (GroupId)
 import Hylograph.Flow.Render.Ranked (Entry(..), Plan, Spacing, tableLeft, tableRows)
 
 -- | What became of a step in a run. The first three are a build's: kept
@@ -85,8 +87,9 @@ type Column = { name :: String, width :: Number, cell :: Array Int -> Cell }
 type PlacedColumn = { name :: String, x :: Number, width :: Number }
 
 -- | A row of the table: where it is, and either the group's name it is
--- | (`heading`, with its depth) or its cells, one for each column.
-type TableRow = { row :: Int, y :: Number, height :: Number, heading :: Maybe { name :: String, depth :: Int }, nodes :: Array Int, cells :: Array Cell }
+-- | (`heading`, with its group and depth) or its cells, one for each
+-- | column.
+type TableRow = { row :: Int, y :: Number, height :: Number, heading :: Maybe { group :: GroupId, name :: String, depth :: Int }, nodes :: Array Int, cells :: Array Cell }
 
 -- | `x`: where the table begins, right of the last lane. `span`: the
 -- | earliest start and the latest moment of every bar, where there are
@@ -112,7 +115,7 @@ table spacing found given =
     , y: row.y
     , height: row.height
     , heading: case row.entry of
-        Heading heading -> Just { name: heading.name, depth: heading.depth }
+        Heading heading -> Just { group: heading.group, name: heading.name, depth: heading.depth }
         Element _ -> Nothing
     , nodes: row.nodes
     , cells: case row.entry of

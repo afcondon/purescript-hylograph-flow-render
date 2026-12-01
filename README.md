@@ -247,6 +247,10 @@ each breaking one of the laws 0.4 added.
 | `Hylograph.Flow.Render.Text` | `estimateWidth`, `wrap`, `setWords`, `Lettering`, `heightOf`, `breadthOf`: text set without measuring it. |
 | `Hylograph.Flow.Render.Keys` | `pressByKeys` (0.5): Enter and Space on a focused button of a drawn flow are a click. The one foreign module; needs a document. |
 | `Hylograph.Flow.Render.Tree` | `tree :: Decoration wire -> Layout wire -> Tree`, of any engine's layout. Items as open boxes, steps as filled lozenges, placed ports as small squares, open groups as outlines; a node whose inside the decoration draws (`inside`), as that. `plainDecoration`, `withOverlay`, `withGroups`, `groupOf`, `keyName`, `groupName`, `strokeOf`. |
+| `Hylograph.Flow.Render.Ranked` | The ranked engine (0.8): `ranked :: Options -> Engine wire`, `Options`, `Order`, `Items`, `Spacing`, `plan`, `rowWidths`, `mostAlive`, `tableRows`. One element to a row in a topological order, edges in the fewest lanes. |
+| `Hylograph.Flow.Render.Ranked.Table` | The table beside the lanes (0.8), pure: `table`, `Column` (the caller's), `Cell`, `Mark`, `barOf`. |
+| `Hylograph.Flow.Render.Ranked.Tree` | `rankedTree :: Dress -> Decoration wire -> Shown -> Layout wire -> Tree` (0.8): the ranked layout, or any frame of a morph to or from one, drawn by `treeWith`, with the table in the same SVG under the edges (`tableTree`), each row telling its gestures. `rankedDress`, `markColour`. |
+| `Hylograph.Flow.Render.Morph` | `morph`, `frameAt`, `intact`, `settled`, `opening`, `closing` (0.8): a layered drawing to a ranked one and back, and a group opened in a ranked one. |
 | `Hylograph.Flow.Render.Laws` | `check`, `generalFaults`, `promiseFaults`, `Law` (with `FixedKept` and `Scaled` since 0.4), `broken`; `faultsOf`, `layoutFaultsOf` in words alone; `faults`, `layoutFaults` as in 0.2 (the Sankey engine's). `strangers`: the nodes in an outline that is not theirs (the law is that there are none). |
 | `Hylograph.Flow.Render.Measures` | `scoreOf`, `drawnOf`, and each measure by name: `crossings`, `edgeLength`, `bends`, `extent`, `area`, `aspect`, `nodeOverlaps`, `edgesThroughNodes`, `outlineTrespasses`, `strangersIn`, `unplaced`. |
 
@@ -256,6 +260,8 @@ What is drawn, for a stylesheet or a test to find:
 svg.flow[data-direction=left-to-right|top-down]
   g.flow-outlines > g.flow-outline[data-group][data-depth]
                       > rect.flow-outline-box, rect.flow-outline-tab, text.flow-outline-label
+  g.flow-beneath? > (Dress.beneath, 0.8: the ranked table,
+                     g.flow-table > g.flow-table-heading[data-group] | g.flow-table-row[data-key][data-mark][data-start][data-end])
   g.flow-edges > path.flow-edge.flow-ribbon|.flow-polyline|.flow-spline
                    .flow-band|.flow-hairline[.flow-backward][.flow-swept][data-edge][data-from][data-to]
   g.flow-nodes > g.flow-node.flow-item|.flow-step[.flow-lettered][data-key]
@@ -266,6 +272,25 @@ svg.flow[data-direction=left-to-right|top-down]
                    > g.flow-inside[transform] > (the caller's),
                      rect.flow-port.flow-port-in|.flow-port-out[data-port]*
 ```
+
+## Changes in 0.8.0
+
+The ranked engine, its table, the morph to and from a layered layout, and
+the space a drawing takes; see the module headers and the workbench's
+`pages/ranked/REPORT.md`. Unpublished; branch `ranked`. **Breaking**:
+`Promise` gains `RanksInOrder` and `LanesLeast`, `Law` gains `InOrder` and
+`FewestLanes`, `Labels` gains `Fitted`, and `Dress` gains two fields
+(`groupNames`, `beneath`); a `Dress` made from `plainDress` by update needs
+no change.
+
+**Drawn through the tree** (`Ranked.Tree`): the ranked layout and every
+frame of a morph are drawn by `treeWith`, as every engine's layout is, and
+the table in the same SVG (`Dress.beneath`), over the outlines and under
+the edges. `Labels.Fitted` writes a node's words only where its box has
+room (`roomFor`), so a dot has none and a box shrinking to a dot loses
+them; `GroupNames.Elsewhere` leaves an open group's name to the table's
+heading row. The table's rows and cells are the renderer's to draw; what
+each column holds is the caller's.
 
 ## Changes in 0.7.0
 

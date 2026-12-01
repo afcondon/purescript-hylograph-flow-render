@@ -88,6 +88,7 @@
 -- |   g.flow-outlines > g.flow-outline[data-group][data-depth][data-run]
 -- |                       > rect.flow-outline-box, rect.flow-outline-tab, text.flow-outline-label[.flow-group-name]
 -- |   g.flow-ties? > path.flow-tie[data-group]                      (where a group has several outlines)
+-- |   g.flow-beneath? > (the caller's: Dress.beneath, 0.8)
 -- |   g.flow-marks? > path.flow-direction[data-edge] | path.flow-scale-break[data-edge]   (Dress.marks)
 -- |   (in a node, Dress.seams:) rect.flow-seam*, rect.flow-only[data-only=receives|gives][data-part]*
 -- |   (Dress.headings:) text.flow-label.flow-group-name on a closed top-level group; .flow-part-name on a part's label
@@ -107,6 +108,7 @@ module Hylograph.Flow.Render.Tree
   , Pointed(..)
   , Bands(..)
   , Labels(..)
+  , GroupNames(..)
   , Decoration
   , plainDecoration
   , withOverlay
@@ -125,6 +127,7 @@ module Hylograph.Flow.Render.Tree
   , treeLabelled
   , Dress
   , plainDress
+  , roomFor
   , treeWith
   ) where
 
@@ -214,9 +217,31 @@ derive instance Eq Bands
 -- |   class `flow-unlabelled`): labels beside bars that touch would run
 -- |   into one another. And a step is then a bar with square corners, so
 -- |   that parts that stand with no gap between them tile.
-data Labels = Within | Beside Number
+-- | - `Fitted` (0.8): in its box as `Within`, where the box has room for
+-- |   them (`roomFor`), and nowhere where it has not: the mark then has the
+-- |   class `flow-unlabelled`, and no label, words or note. For a picture
+-- |   whose nodes are dots (the ranked engine's, whose names are its
+-- |   table's), and for a morph, in which a box with words shrinks to a dot
+-- |   and loses them once they no longer fit.
+data Labels = Within | Fitted | Beside Number
 
 derive instance Eq Labels
+
+-- | Whether a box has room for a line of words: 30 pixels broad and a
+-- | line (14) tall (`Fitted`).
+roomFor :: forall box. { width :: Number, height :: Number | box } -> Boolean
+roomFor box = box.width >= 30.0 && box.height >= 14.0
+
+-- | Where an open group's name is written (0.8; `Dress.groupNames`).
+-- |
+-- | - `OnOutlines`: on its outline, as since 0.2 (see the module's header).
+-- | - `Elsewhere`: not by the outline: the caller draws it, as the ranked
+-- |   table does in its heading row (`Hylograph.Flow.Render.Ranked.Tree`).
+-- |   The outline keeps its tab, which takes the group's gestures, across
+-- |   the whole of its strip.
+data GroupNames = OnOutlines | Elsewhere
+
+derive instance Eq GroupNames
 
 -- | `inside` (0.4): a node's inside, drawn by the caller in the node's own
 -- | coordinates, for the nodes it draws; see the module's header.
@@ -320,6 +345,7 @@ hairline = 1.25
 cornerOf :: Labels -> PlacedNode -> Number
 cornerOf labels n = case n.node.key, labels of
   StepKey _, Within -> min 13.0 (n.box.height / 2.0)
+  StepKey _, Fitted -> min 13.0 (n.box.height / 2.0)
   _, _ -> 0.0
 
 -- | The route an edge is DRAWN along (0.7.2): a ribbon runs on under each
@@ -359,16 +385,25 @@ tree = treeLabelled Within
 -- | What a tree draws beside a decoration (0.7); see the module's header.
 -- | (Not fields of `Decoration`, so that no decoration written out whole
 -- | has to change.)
+-- |
+-- | 0.8: `groupNames`, where an open group's name is written
+-- | (`GroupNames`); `beneath`, trees of the caller's drawn over the
+-- | outlines and under the edges, in the layout's coordinates (the ranked
+-- | engine's table: `Hylograph.Flow.Render.Ranked.Tree`), in a
+-- | `g.flow-beneath` that is there only where there are any.
 type Dress =
   { labels :: Labels
   , marks :: Boolean
   , seams :: Array Seamed
   , headings :: Boolean
+  , groupNames :: GroupNames
+  , beneath :: Array Tree
   }
 
--- | Labels within their boxes, and nothing of 0.7's: `tree`'s own dress.
+-- | Labels within their boxes, and nothing of 0.7's or 0.8's: `tree`'s own
+-- | dress.
 plainDress :: Dress
-plainDress = { labels: Within, marks: false, seams: [], headings: false }
+plainDress = { labels: Within, marks: false, seams: [], headings: false, groupNames: OnOutlines, beneath: [] }
 
 -- | The tree with each node's label written where it is told (0.6):
 -- | `tree` is `treeLabelled Within`. (Not a field of `Decoration`, so that
@@ -391,6 +426,7 @@ treeWith dress decoration laid =
           [ forEach "flow-outlines" Group runs (\found -> groupName found.outline.group <> (if found.run == 0 then "" else "#" <> show found.run)) outlineMark ]
       ]
         <> (if Array.null ties then [] else [ elem Group [ staticStr "class" "flow-ties" ] [ forEach "flow-ties" Path ties _.key tieMark ] ])
+        <> (if Array.null dress.beneath then [] else [ elem Group [ staticStr "class" "flow-beneath" ] dress.beneath ])
         <>
           [ elem Group [ staticStr "class" "flow-edges" ]
               [ forEach "flow-edges" Path laid.edges (show <<< _.index) edgeMark ]
@@ -566,8 +602,9 @@ treeWith dress decoration laid =
           Nothing -> least) outline.box.width outline.members
         TopDown -> 0.0
       upright = stripless && margin >= nameSize - 2.0
+      namedHere = dress.groupNames == OnOutlines
       tabHeight = if upright then max (nameSize + 1.0) (min outline.box.height (nameWidth outline.name)) else if stripless then nameSize + 1.0 else outline.header
-      tabWidth = if upright then margin else if stripless then nameWidth outline.name else min outline.box.width (nameWidth outline.name)
+      tabWidth = if upright then margin else if stripless then nameWidth outline.name else if namedHere then min outline.box.width (nameWidth outline.name) else outline.box.width
       indent = if stripless && not upright then indentOf outline else 0.0
       labelX = if upright then outline.box.x + margin / 2.0 else outline.box.x + indent + 8.0
       labelY = if upright then outline.box.y + 4.0 else if dress.headings then outline.box.y + outline.header / 2.0 else outline.box.y + outline.header / 2.0 + 1.0
@@ -581,7 +618,7 @@ treeWith dress decoration laid =
               <> (if dress.headings || run > 0 then [ staticStr "data-run" (show run) ] else [])
               <> buttonOf (PointedGroup outline.group)
           )
-          [ elem Rect
+          ( [ elem Rect
               [ staticStr "class" "flow-outline-box"
               , Friendly.x outline.box.x
               , Friendly.y outline.box.y
@@ -605,7 +642,8 @@ treeWith dress decoration laid =
               , staticStr "pointer-events" "all"
               ]
               []
-          , elem Text
+          ]
+            <> (if not namedHere then [] else [ elem Text
               ( [ staticStr "class" (classes [ "flow-outline-label", if upright then "flow-outline-label-upright" else "", if dress.headings then "flow-group-name" else "" ])
                 , Friendly.x labelX
                 , Friendly.y labelY
@@ -619,8 +657,8 @@ treeWith dress decoration laid =
                 ]
                   <> (if upright then [ staticStr "transform" ("rotate(-90 " <> show labelX <> " " <> show labelY <> ")") ] else [])
               )
-              []
-          ]
+              [] ])
+          )
 
   -- a band lets what it crosses show through; a hairline is solid
   isBand :: PlacedEdge wire -> Boolean
@@ -709,13 +747,14 @@ treeWith dress decoration laid =
       detailLine = lineHeight defaultLettering defaultLettering.detailSize
       besideLeast = case labels of
         Beside least -> Just least
-        Within -> Nothing
+        _ -> Nothing
       acrossFlow = case laid.direction of
         LeftToRight -> n.box.height
         TopDown -> n.box.width
-      unlabelled = case besideLeast of
-        Just least -> acrossFlow < least
-        Nothing -> false
+      unlabelled = case labels of
+        Beside least -> acrossFlow < least
+        Fitted -> not (roomFor n.box)
+        Within -> false
       -- a part of an open group, whose label is subordinate to the group's
       -- name; and a closed group no group is open over, whose name is a
       -- heading over the start of its bar (left to right)
@@ -750,6 +789,7 @@ treeWith dress decoration laid =
               if n.box.y >= 16.0 then plain "flow-label flow-label-beside" "middle" (n.box.x + n.box.width / 2.0) (n.box.y - 8.0)
               else plain "flow-label flow-label-beside" "middle" (n.box.x + n.box.width / 2.0) (n.box.y + n.box.height + 9.0)
       written = case n.words of
+        _ | labels == Fitted && unlabelled -> { lines: [], first: middle }
         Nothing | isJust besideLeast -> { lines: if unlabelled && not isHeaded then [] else [ besideLabel ], first: middle }
         Nothing -> { lines: [ text "flow-label" setting.anchor (setting.x 13.0) middle "12" "600" mark.label ], first: middle }
         Just set ->
@@ -830,8 +870,8 @@ treeWith dress decoration laid =
           in
             divisions <> walls
       note = case mark.note of
-        Just words -> [ text "flow-note" "end" (n.box.x + n.box.width - 10.0) written.first "9" "500" words ]
-        Nothing -> []
+        Just words | not (labels == Fitted && unlabelled) -> [ text "flow-note" "end" (n.box.x + n.box.width - 10.0) written.first "9" "500" words ]
+        _ -> []
       drawn = case decoration.inside n.node of
         Just inside ->
           { drawnClass: "flow-drawn"
