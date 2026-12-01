@@ -94,6 +94,11 @@ suite = do
       options = defaultOptions { items = items }
     held (subject.name <> ", " <> d.name <> ", " <> show items <> ": every general law and every promise") [] (ranked options) plainPicture p
 
+  log "render: a step that writes nine items, folded: its chips stay in the picture (the Victoria line's King's Cross, found by the workbench)"
+  let
+    fanned = flowOf [] [ { step: "kings cross", reads: [ single "from the north" ], writes: map single [ "to the south", "a", "b", "c", "d", "e", "f", "g", "h" ] }, { step: "euston", reads: [ single "to the south" ], writes: [] } ]
+  held "nine items folded into one row: every law" [] (ranked defaultOptions { items = ItemsFolded }) plainPicture (project Both fanned)
+
   log "render: the ranked engine on 300 generated flows of 2 to 12 steps"
   for_ (Array.range 1 300) \seed -> do
     let

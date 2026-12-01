@@ -57,7 +57,9 @@
 -- |   bipartite reading, like a ledger). `ItemsFolded`: an item with one
 -- |   edge into it, from a step in the same open groups, is folded into
 -- |   that step's row (Ulmer's reading, where effects are metadata): a chip
--- |   under the step's dot, its name for the table. Items no step writes (a
+-- |   under the step's dot, its name for the table. A row's chips stand
+-- |   side by side from the dot's left, narrower where the lanes have no
+-- |   room for them all. Items no step writes (a
 -- |   source) keep rows of their own.
 -- |
 -- | WHAT IT PROMISES. `FlowsForward`, and two promises of its own:
@@ -577,12 +579,17 @@ laidOut options given projection =
     in
       case unit of
         Just u | u.lead /= index ->
+          -- side by side from the dot's left, rightwards, and made
+          -- narrower where there are more than the lanes have room for
           let
             count = Array.length u.riders
             at = fromMaybe 0 (Array.elemIndex index u.riders)
-            across = toNumber count * spacing.chip + toNumber (count - 1)
+            from = x - spacing.dot / 2.0
+            room = tableLeft spacing found - from
+            step = min (spacing.chip + 1.0) (room / toNumber (max 1 count))
+            breadth = max 0.5 (step - 1.0)
           in
-            { x: x - across / 2.0 + toNumber at * (spacing.chip + 1.0), y: y + spacing.dot / 2.0 + 1.0, width: spacing.chip, height: spacing.chip }
+            { x: from + toNumber at * step, y: y + spacing.dot / 2.0 + 1.0, width: breadth, height: spacing.chip }
         _ -> { x: x - spacing.dot / 2.0, y: y - spacing.dot / 2.0, width: spacing.dot, height: spacing.dot }
 
   isLead index = case Array.index found.units (unitOf index) of
