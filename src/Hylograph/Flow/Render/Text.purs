@@ -30,12 +30,15 @@
 -- | allowed ends in an ellipsis on the last line. `wrapWords` (0.8) never
 -- | breaks inside a word: a word wider than the line is cut short, with an
 -- | ellipsis ("Transportat…"), on a line of its own. Words set in a node
--- | (`setWords`) are wrapped so since 0.8: a word broken over two lines
--- | ("Transportatio" / "n") reads as two words.
+-- | (`setWords`) are wrapped so where the lettering asks
+-- | (`longWords = CutShort`): a word broken over two lines ("Transportatio"
+-- | / "n") reads as two words. The default is `Broken`, as before 0.8, so
+-- | that no picture measured before moves.
 module Hylograph.Flow.Render.Text
   ( Words
   , SetWords
   , Lettering
+  , LongWords(..)
   , defaultLettering
   , advance
   , estimateWidth
@@ -69,7 +72,8 @@ type SetWords = { title :: Array String, detail :: Array String }
 -- | height over its font size. `margin`: above the first line and below the
 -- | last. `inset`, `outset`: from the box's left side to the text, and from
 -- | the text to its right side. `titleLines`, `detailLines`: the most lines
--- | each may take. `caution`: see the module's header.
+-- | each may take. `caution`: see the module's header. `longWords` (0.8):
+-- | what is done with a word wider than a line.
 type Lettering =
   { titleSize :: Number
   , detailSize :: Number
@@ -80,7 +84,14 @@ type Lettering =
   , titleLines :: Int
   , detailLines :: Int
   , caution :: Number
+  , longWords :: LongWords
   }
+
+-- | A word wider than its line (0.8): `Broken` inside, where it must
+-- | (`wrap`); or `CutShort` with an ellipsis (`wrapWords`).
+data LongWords = Broken | CutShort
+
+derive instance Eq LongWords
 
 defaultLettering :: Lettering
 defaultLettering =
@@ -93,6 +104,7 @@ defaultLettering =
   , titleLines: 2
   , detailLines: 3
   , caution: 1.08
+  , longWords: Broken
   }
 
 -- | A character's advance, in ems, at regular weight.
@@ -195,13 +207,14 @@ available lettering breadth = max 1.0 (breadth - lettering.inset - lettering.out
 -- | regular, each wrapped to the room there is.
 setWords :: Lettering -> Number -> Words -> SetWords
 setWords lettering breadth words =
-  { title: wrapWords { width: room, size: lettering.titleSize, factor: lettering.caution * heavier, most: lettering.titleLines } words.title
+  { title: wrapping whole { width: room, size: lettering.titleSize, factor: lettering.caution * heavier, most: lettering.titleLines } words.title
   , detail: case words.detail of
-      Just detail -> wrapWords { width: room, size: lettering.detailSize, factor: lettering.caution, most: lettering.detailLines } detail
+      Just detail -> wrapping whole { width: room, size: lettering.detailSize, factor: lettering.caution, most: lettering.detailLines } detail
       Nothing -> []
   }
   where
   room = available lettering breadth
+  whole = lettering.longWords == CutShort
 
 -- | A line's height at a font size.
 lineHeight :: Lettering -> Number -> Number
