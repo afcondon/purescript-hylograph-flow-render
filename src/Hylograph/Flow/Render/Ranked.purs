@@ -105,6 +105,7 @@ import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Set (Set)
 import Data.Set as Set
 import Data.Tuple (Tuple(..), fst, snd)
+import Data.Graph.Topological as Topological
 import Hylograph.Flow (ElementKey(..), GroupId(..), ItemId(..), Projection, StepId(..))
 import Hylograph.Flow.Render.Engine (Box, Course(..), Direction(..), Engine(..), Layout, Picture, PlacedEdge, PlacedNode, PlacedOutline, Promise(..), Ranking, openPaths)
 import Hylograph.Flow.Render.Route (Point, Route(..))
@@ -491,52 +492,19 @@ commonPrefix a b = go 0
     _, _ -> at
 
 -- | Kahn's order of `ids` by `edges`, the ready id with the least key going
--- | next, then the one made ready most recently, then by name, then by id.
--- | A cycle is broken where it is met: the waiting id first by key and name
--- | is placed, and the edges that close the cycle are turned back.
+-- | next, then the one made ready most recently (which keeps a chain
+-- | together), then by name, then by id. A cycle is broken where it is met:
+-- | the waiting id first by key and name is placed, and the edges that close
+-- | the cycle are turned back. `Data.Graph.Topological.orderBy`.
 kahn :: Array Int -> Array (Tuple Int Int) -> (Int -> { key :: Number, name :: String }) -> Array Int
-kahn ids edges priority = go { placed: [], done: Set.empty, waiting: waitingAtFirst, ready: Set.fromFoldable (Array.mapMaybe (\id -> if Map.member id waitingAtFirst then Nothing else Just (entry 0 id)) ids) }
-  where
-  inside = Set.fromFoldable ids
-  held = Array.filter (\(Tuple a b) -> a /= b && Set.member a inside && Set.member b inside) edges
-  waitingAtFirst = Map.fromFoldableWith (+) (held <#> \(Tuple _ b) -> Tuple b 1)
-  onward = Map.fromFoldableWith (<>) (held <#> \(Tuple a b) -> Tuple a [ b ])
-  entry recency id = let p = priority id in Tuple p.key (Tuple (negate recency) (Tuple p.name id))
-  idOf (Tuple _ (Tuple _ (Tuple _ id))) = id
-
-  go state = case Set.findMin state.ready of
-    Just next -> go (placeOne (idOf next) state { ready = Set.delete next state.ready })
-    Nothing ->
-      if Array.length state.placed == Array.length ids then state.placed
-      else case Array.head (Array.sortBy (comparing (\id -> entry 0 id)) (Array.filter (\id -> not (Set.member id state.done)) ids)) of
-        Just stuck -> go (placeOne stuck state { waiting = Map.delete stuck state.waiting })
-        Nothing -> state.placed
-
-  placeOne id state =
-    let
-      recency = Array.length state.placed + 1
-      released = foldl
-        ( \acc target ->
-            if Set.member target acc.done then acc
-            else case Map.lookup target acc.waiting of
-              Just 1 -> acc { waiting = Map.delete target acc.waiting, ready = Set.insert (entry recency target) acc.ready }
-              Just count -> acc { waiting = Map.insert target (count - 1) acc.waiting }
-              Nothing -> acc
-        )
-        (state { placed = Array.snoc state.placed id, done = Set.insert id state.done })
-        (fromMaybe [] (Map.lookup id onward))
-    in
-      released
+kahn ids edges priority = Topological.orderBy (rankedBy priority) ids edges
 
 -- | Kahn's order where there is one: nothing where the ids are on a cycle.
 kahnStrict :: Array Int -> Array (Tuple Int Int) -> (Int -> { key :: Number, name :: String }) -> Maybe (Array Int)
-kahnStrict ids edges priority =
-  let
-    found = kahn ids edges priority
-    placeOf = Map.fromFoldable (Array.mapWithIndex (\place id -> Tuple id place) found)
-    backward = Array.any (\(Tuple a b) -> a /= b && fromMaybe 0 (Map.lookup a placeOf) > fromMaybe 0 (Map.lookup b placeOf)) edges
-  in
-    if backward then Nothing else Just found
+kahnStrict ids edges priority = Topological.orderStrictBy (rankedBy priority) ids edges
+
+rankedBy :: (Int -> { key :: Number, name :: String }) -> Int -> Int -> Tuple Number (Tuple Int String)
+rankedBy priority id released = let p = priority id in Tuple p.key (Tuple (negate released) p.name)
 
 -- ---------------------------------------------------------------------------
 -- The layout
