@@ -161,7 +161,7 @@ data Law
   | InkWithin
   | InOrder
   | FewestLanes
-  | Flat
+  | LyingFlat
 
 derive instance Eq Law
 derive instance Ord Law
@@ -186,7 +186,7 @@ instance Show Law where
     InkWithin -> "InkWithin"
     InOrder -> "InOrder"
     FewestLanes -> "FewestLanes"
-    Flat -> "Flat"
+    LyingFlat -> "LyingFlat"
 
 -- | What is wrong, and which law it is against.
 type Fault = { law :: Law, words :: String }
@@ -211,7 +211,7 @@ lawOf = case _ of
   StaysWithin -> InkWithin
   RanksInOrder _ -> InOrder
   LanesLeast _ -> FewestLanes
-  LiesFlat -> Flat
+  LiesFlat -> LyingFlat
 
 -- | No path of edges returns to where it began (an edge from a node to
 -- | itself is such a path).

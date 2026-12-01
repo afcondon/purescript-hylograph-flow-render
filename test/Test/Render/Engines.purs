@@ -217,7 +217,7 @@ suite = do
   for_ engines \made -> do
     -- 0.8: and a fourth, that no band folds over itself (LiesFlat)
     expect ("the Sankey engine, " <> made.name <> ", promises four laws: with the flow, layers in line, widths conserved, lying flat")
-      (map lawOf (promises made.engine) == [ FlowForward, LayerAlignment, Conservation, Flat ])
+      (map lawOf (promises made.engine) == [ FlowForward, LayerAlignment, Conservation, LyingFlat ])
     let
       found = do
         subject <- subjects
