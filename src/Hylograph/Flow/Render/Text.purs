@@ -27,7 +27,11 @@
 -- |
 -- | `wrap` breaks at spaces, and inside a word only where the word alone
 -- | is wider than the line. Text that would need more than the lines
--- | allowed ends in an ellipsis on the last line.
+-- | allowed ends in an ellipsis on the last line. `wrapWords` (0.8) never
+-- | breaks inside a word: a word wider than the line is cut short, with an
+-- | ellipsis ("Transportat…"), on a line of its own. Words set in a node
+-- | (`setWords`) are wrapped so since 0.8: a word broken over two lines
+-- | ("Transportatio" / "n") reads as two words.
 module Hylograph.Flow.Render.Text
   ( Words
   , SetWords
@@ -37,6 +41,7 @@ module Hylograph.Flow.Render.Text
   , estimateWidth
   , heavier
   , wrap
+  , wrapWords
   , setWords
   , heightOf
   , breadthOf
@@ -120,7 +125,15 @@ estimateWidth size words = size * sum (map advance (toCharArray words))
 -- | A string as lines no wider than `width` (as estimated, `factor` times
 -- | over), at most `most` of them (and at least one).
 wrap :: { width :: Number, size :: Number, factor :: Number, most :: Int } -> String -> Array String
-wrap given words = limited
+wrap = wrapping false
+
+-- | As `wrap`, but a word too wide for a line is cut short with an
+-- | ellipsis, never broken (see the module's header).
+wrapWords :: { width :: Number, size :: Number, factor :: Number, most :: Int } -> String -> Array String
+wrapWords = wrapping true
+
+wrapping :: Boolean -> { width :: Number, size :: Number, factor :: Number, most :: Int } -> String -> Array String
+wrapping whole given words = limited
   where
   measure text = given.factor * estimateWidth given.size text
   fits text = measure text <= given.width
@@ -137,7 +150,16 @@ wrap given words = limited
         if state.current == "" || fits longer then state { current = longer }
         else { done: Array.snoc state.done state.current, current: fromCharArray [ character ] }
 
-  tokens = Array.filter (_ /= "") (split (Pattern " ") words) # Array.concatMap \word -> if fits word then [ word ] else pieces word
+  tokens = Array.filter (_ /= "") (split (Pattern " ") words) # Array.concatMap \word -> if fits word then [ word ] else if whole then [ cutShort word ] else pieces word
+
+  -- a word cut back until it fits with an ellipsis (a letter at least)
+  cutShort :: String -> String
+  cutShort word =
+    let
+      kept = String.take (String.length word - 1) word
+    in
+      if String.length word <= 1 || fits (word <> "…") then word <> "…"
+      else cutShort kept
 
   place state token =
     if state.current == "" then state { current = token }
@@ -173,9 +195,9 @@ available lettering breadth = max 1.0 (breadth - lettering.inset - lettering.out
 -- | regular, each wrapped to the room there is.
 setWords :: Lettering -> Number -> Words -> SetWords
 setWords lettering breadth words =
-  { title: wrap { width: room, size: lettering.titleSize, factor: lettering.caution * heavier, most: lettering.titleLines } words.title
+  { title: wrapWords { width: room, size: lettering.titleSize, factor: lettering.caution * heavier, most: lettering.titleLines } words.title
   , detail: case words.detail of
-      Just detail -> wrap { width: room, size: lettering.detailSize, factor: lettering.caution, most: lettering.detailLines } detail
+      Just detail -> wrapWords { width: room, size: lettering.detailSize, factor: lettering.caution, most: lettering.detailLines } detail
       Nothing -> []
   }
   where

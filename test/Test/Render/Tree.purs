@@ -46,6 +46,12 @@ pictureOf decoration laid = realize (tree decoration laid) >>= case _ of
     _ -> Left "the root has not exactly the group of outlines, then the group of edges, then the group of nodes"
   roots -> Left ("the tree is " <> show (Array.length roots) <> " elements at the top, not one")
 
+-- | Whether a stroke along a route would fold over itself (0.8).
+foldsStroked :: Route.Route -> Boolean
+foldsStroked = case _ of
+  r@(Route.Ribbon ribbon) -> Route.tightestTurn (Route.flatten r) < ribbon.breadth / 2.0
+  _ -> false
+
 -- | The children of a mark that are of a class.
 partsOf :: String -> Realized -> Array Realized
 partsOf className mark = Array.filter (hasClass className) (children mark)
@@ -70,10 +76,14 @@ structureFaults decoration laid = case pictureOf decoration laid of
               must "is not a path of class flow-edge" (elementOf mark == Path && hasClass "flow-edge" mark)
                 <> must "has not the edge's index" (said "data-edge" mark == Just (show placed.index))
                 <> must "has not the edge's ends" (said "data-from" mark == Just (keyName placed.edge.from) && said "data-to" mark == Just (keyName placed.edge.to))
-                <> must "has not for its path the route the layout gave it, run on at most under the boxes it meets" (maybe false (String.contains (String.Pattern (String.drop 1 (Route.svgPath placed.route)))) (said "d" mark))
-                <> must "is not stroked as wide as its route says" (said "stroke-width" mark == Just (show (strokeOf placed.route)))
+                -- 0.8: a band a stroke would fold over itself (one turning
+                -- tighter than its half breadth) is swept even where strokes
+                -- are asked for, and then is filled, not stroked
+                <> (if hasClass "flow-swept" mark then must "is swept where a stroke would not fold" (foldsStroked placed.route) else
+                  must "has not for its path the route the layout gave it, run on at most under the boxes it meets" (maybe false (String.contains (String.Pattern (String.drop 1 (Route.svgPath placed.route)))) (said "d" mark))
+                  <> must "is not stroked as wide as its route says" (said "stroke-width" mark == Just (show (strokeOf placed.route)))
+                  <> must "is filled" (said "fill" mark == Just "none"))
                 <> must "is not marked as the kind of route it is" (hasClass "flow-ribbon" mark == isRibbon placed.route && hasClass "flow-polyline" mark == isPolyline placed.route && hasClass "flow-spline" mark == isSpline placed.route)
-                <> must "is filled" (said "fill" mark == Just "none")
                 <> must "is not marked backward exactly where the layout turns it back" (hasClass "flow-backward" mark == (placed.course == Backward))
                 <> must "has not three gestures, a click, an entering and a leaving" (Array.length (clicks mark) == 1 && Array.length (enters mark) == 1 && Array.length (leaves mark) == 1)
         )

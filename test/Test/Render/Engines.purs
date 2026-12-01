@@ -215,8 +215,9 @@ suite = do
   log "render: the Sankey engine keeps the general laws and each law it promises"
   let engines = [ { name: "plain", engine: sankey defaultMetrics Plain }, { name: "by quantity", engine: sankey sankeyMetrics quantity } ]
   for_ engines \made -> do
-    expect ("the Sankey engine, " <> made.name <> ", promises three laws: with the flow, layers in line, widths conserved")
-      (map lawOf (promises made.engine) == [ FlowForward, LayerAlignment, Conservation ])
+    -- 0.8: and a fourth, that no band folds over itself (LiesFlat)
+    expect ("the Sankey engine, " <> made.name <> ", promises four laws: with the flow, layers in line, widths conserved, lying flat")
+      (map lawOf (promises made.engine) == [ FlowForward, LayerAlignment, Conservation, Flat ])
     let
       found = do
         subject <- subjects

@@ -27,7 +27,7 @@ import Hylograph.Flow.Render.Engine (Direction(..), Engine, plainPicture, run)
 import Hylograph.Flow.Render.Ranked (defaultOptions, ranked)
 import Hylograph.Flow.Render.Route (Point, flatten)
 import Hylograph.Flow.Render.Sankey (Widths(..), defaultMetrics, sankey, sankeyToward)
-import Hylograph.Flow.Render.Tree (fitted, keyName, plainDecoration, plainDress, treeWith)
+import Hylograph.Flow.Render.Tree (fitted, leastScale, keyName, plainDecoration, plainDress, treeWith)
 import Hylograph.HATS (Tree)
 import Test.Render.Fixtures (expect)
 import Test.Render.Generated (made, quantity)
@@ -148,7 +148,8 @@ suite = do
       check w = case at w of
         Just root ->
           let
-            scale = min 1.0 (w / wide)
+            -- 0.8: never below the legible scale (`leastScale`)
+            scale = max leastScale (min 1.0 (w / wide))
           in
             hasClass "fitted" root
               && attribute "viewBox" root == Just ("0.0 0.0 " <> show wide <> " " <> show (laid.height + 4.0))
@@ -156,7 +157,7 @@ suite = do
               && map (near ((laid.height + 4.0) * scale)) (attribute "height" root >>= Number.fromString) == Just true
               && Array.length (children root) == 1
         Nothing -> false
-    expect ("seed " <> show seed <> ": at half its width it is drawn at half; at twice its width, at its own size; the tree inside unchanged")
+    expect ("seed " <> show seed <> ": at half its width it is drawn at the legible least (" <> show leastScale <> "); at twice its width, at its own size; the tree inside unchanged")
       (check (wide / 2.0) && check (wide * 2.0) && check wide)
   where
   -- within a pixel of one of the line's legs

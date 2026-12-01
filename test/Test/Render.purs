@@ -32,6 +32,7 @@ import Test.Render.Unfold as Unfold
 import Test.Render.Ranked as Ranked
 import Test.Render.RankedTree as RankedTree
 import Test.Render.Flags as Flags
+import Test.Render.RoundTwo as RoundTwo
 
 held :: String -> Metrics -> Widths Number -> Projection Number -> Effect Unit
 held name metrics widths p = do
@@ -108,4 +109,5 @@ main = do
   Ranked.suite
   RankedTree.suite
   Flags.suite
+  RoundTwo.suite
   log "render: all green"

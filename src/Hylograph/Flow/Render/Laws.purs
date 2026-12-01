@@ -161,6 +161,7 @@ data Law
   | InkWithin
   | InOrder
   | FewestLanes
+  | Flat
 
 derive instance Eq Law
 derive instance Ord Law
@@ -185,6 +186,7 @@ instance Show Law where
     InkWithin -> "InkWithin"
     InOrder -> "InOrder"
     FewestLanes -> "FewestLanes"
+    Flat -> "Flat"
 
 -- | What is wrong, and which law it is against.
 type Fault = { law :: Law, words :: String }
@@ -209,6 +211,7 @@ lawOf = case _ of
   StaysWithin -> InkWithin
   RanksInOrder _ -> InOrder
   LanesLeast _ -> FewestLanes
+  LiesFlat -> Flat
 
 -- | No path of edges returns to where it began (an edge from a node to
 -- | itself is such a path).
@@ -485,7 +488,24 @@ promiseFaults promise given projection laid = map (\words -> { law: lawOf promis
   StaysWithin -> inkWithin
   RanksInOrder ranking -> inOrder ranking laid
   LanesLeast ranking -> fewestLanes ranking laid
+  LiesFlat -> flat
   where
+  -- ---- no band folds over itself (0.8) ----------------------------------------------
+  flat = laid.edges # Array.mapMaybe \placed -> case placed.route of
+    Ribbon ribbon | ribbon.ink == Band && ribbon.breadth > 3.0 ->
+      let
+        points = Route.flatten placed.route
+        oneAcross = case laid.direction of
+          LeftToRight -> { x: 0.0, y: 1.0 }
+          TopDown -> { x: 1.0, y: 0.0 }
+        tightest = Route.tightestTurn points
+      in
+        case placed.course of
+          Forward | not (Route.runsForward oneAcross points) -> Just (describeEdge placed <> " goes forward as a band but its line turns back along the flow, so its sides cross")
+          Backward | tightest < ribbon.breadth / 2.0 - 0.5 -> Just (describeEdge placed <> " is turned back as a band " <> show ribbon.breadth <> " broad, and turns as tight as " <> show tightest <> ", less than half that: it folds over itself")
+          _ -> Nothing
+    _ -> Nothing
+
   -- how far along the flow, and across it, a point is
   along :: Point -> Number
   along point = case laid.direction of

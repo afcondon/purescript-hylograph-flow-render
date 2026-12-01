@@ -34,7 +34,8 @@ import Data.Int (toNumber)
 import Data.Map as Map
 import Data.Maybe (Maybe(..), fromMaybe)
 import Hylograph.Flow.Render.Engine (Box, Direction(..), Layout, PlacedNode, PlacedOutline, runAt, runsOf)
-import Hylograph.Flow.Render.Route (Curve, Piece(..), Point, Route(..))
+import Hylograph.Flow.Render.Route (Curve, Ink(..), Piece(..), Point, Route(..))
+import Hylograph.Flow.Render.Route as Route
 
 -- | Where each node's box is to be, and each outline's; and how large the
 -- | picture then is.
@@ -162,13 +163,25 @@ blend one other part =
   point a b = { x: mix a.x b.x, y: mix a.y b.y }
   box a b = { x: mix a.x b.x, y: mix a.y b.y, width: mix a.width b.width, height: mix a.height b.height }
   curve a b = { leaving: point a.leaving b.leaving, arriving: point a.arriving b.arriving, to: point a.to b.to }
+  -- a ribbon's breadth and ink part of the way (0.8): of one ink, its
+  -- breadth (and its stroke) mixed; of two, a band as broad as the mix of
+  -- how broad each is drawn (`Route.inkBreadth`), so that what is seen
+  -- goes from the one to the other directly. Until 0.8 the ink changed at
+  -- half way, and a band blended with a hairline jumped from half its
+  -- breadth to the hairline's stroke there
+  inked x y = case x.ink, y.ink of
+    Band, Band -> { breadth: mix x.breadth y.breadth, ink: Band }
+    Hairline a, Hairline b -> { breadth: mix x.breadth y.breadth, ink: Hairline (mix a b) }
+    Least a, Least b -> { breadth: mix x.breadth y.breadth, ink: Least (mix a b) }
+    _, _ -> { breadth: mix (Route.inkBreadth x.ink x.breadth) (Route.inkBreadth y.ink y.breadth), ink: Band }
   nearer :: Route -> Route -> Route
   nearer a b = if part < 0.5 then a else b
   route a b = case a, b of
     Ribbon x, Ribbon y | NonEmptyArray.length x.pieces == NonEmptyArray.length y.pieces ->
       fromMaybe (nearer a b) do
         pieces <- NonEmptyArray.fromArray =<< pieced (NonEmptyArray.toArray x.pieces) (NonEmptyArray.toArray y.pieces)
-        pure (Ribbon { from: point x.from y.from, pieces, breadth: mix x.breadth y.breadth, ink: if part < 0.5 then x.ink else y.ink })
+        let found = inked x y
+        pure (Ribbon { from: point x.from y.from, pieces, breadth: found.breadth, ink: found.ink })
     Polyline x, Polyline y | Array.length x.through == Array.length y.through ->
       Polyline { from: point x.from y.from, through: Array.zipWith point x.through y.through, to: point x.to y.to, jumps: [] }
     Spline x, Spline y | NonEmptyArray.length x.curves == NonEmptyArray.length y.curves ->

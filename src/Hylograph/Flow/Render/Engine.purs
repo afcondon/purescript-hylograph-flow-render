@@ -403,6 +403,11 @@ rowOfBox ranking box = Int.floor ((box.y + box.height / 2.0 - ranking.top) / ran
 -- |   the edges leaving one row; so the widest boundary's lanes are the
 -- |   most bundles alive anywhere, which for a fixed order is the least
 -- |   any drawing can use.
+-- | - `LiesFlat` (0.8): no ribbon drawn as a band folds over itself. One
+-- |   that goes forward runs along the flow all the way (its centre line
+-- |   never turns back), so swept (`Route.sweptPath`) its two sides never
+-- |   cross; one turned back turns nowhere tighter than half its breadth,
+-- |   so stroked the inside of a turn never turns over.
 data Promise wire
   = FlowsForward
   | LayersAligned
@@ -414,6 +419,7 @@ data Promise wire
   | StaysWithin
   | RanksInOrder Ranking
   | LanesLeast Ranking
+  | LiesFlat
 
 -- | A layout engine: what it is called, what it promises of every layout it
 -- | makes, and the making.

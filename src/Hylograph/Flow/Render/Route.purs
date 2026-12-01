@@ -64,6 +64,11 @@ module Hylograph.Flow.Render.Route
   , hopRadius
   , distance
   , cross
+  , quarterTurn
+  , turnedBack
+  , tightestTurn
+  , runsForward
+  , inkBreadth
   ) where
 
 import Prelude
@@ -351,3 +356,85 @@ sweptPath across = case _ of
     in
       "M" <> at (set (-1.0) ribbon.from) <> Array.fold (map out legs) <> " L" <> at (set 1.0 (end (Ribbon ribbon))) <> Array.fold (map back (Array.reverse legs)) <> " Z"
   other -> svgPath other
+
+-- | How broad a ribbon of a breadth is drawn under an ink (0.8): a band as
+-- | broad as it is, a hairline or a least ribbon as its stroke.
+inkBreadth :: Ink -> Number -> Number
+inkBreadth ink breadth = case ink of
+  Band -> breadth
+  Hairline stroke -> stroke
+  Least stroke -> stroke
+
+-- | A quarter of a circle (0.8): from `from` to `to`, its two tangents
+-- | meeting at `corner`, as the one cubic piece that is nearest a circle
+-- | (its controls `kappa` of the way to the corner). Its radius is the
+-- | distance from either end to the corner.
+quarterTurn :: Point -> Point -> Point -> Piece
+quarterTurn from corner to = Curved
+  { leaving: { x: from.x + kappa * (corner.x - from.x), y: from.y + kappa * (corner.y - from.y) }
+  , arriving: { x: to.x + kappa * (corner.x - to.x), y: to.y + kappa * (corner.y - to.y) }
+  , to
+  }
+  where
+  kappa = 0.5522847498
+
+-- | The centre line of a ribbon turned back to close a cycle (0.8): it
+-- | leaves `from` along the flow (to the right), turns down, runs down to
+-- | the channel at `under`, back along it, up, and into `to` along the
+-- | flow again; each of its four turns a quarter circle of `radius`. A
+-- | ribbon of a breadth no more than twice the radius therefore never
+-- | turns tighter than its own half breadth, and its stroke never folds
+-- | over itself (`tightestTurn`). The channel must be at least two radii
+-- | below both ends for the line to go only down, back and up. Where `to`
+-- | is further along the flow than `from`, the line runs on past it before
+-- | it turns down.
+turnedBack :: { from :: Point, to :: Point, under :: Number, radius :: Number } -> { from :: Point, pieces :: NonEmptyArray Piece }
+turnedBack given =
+  { from: given.from
+  , pieces: NonEmptyArray.cons' (Straight { x: out - r, y: given.from.y })
+      [ quarterTurn { x: out - r, y: given.from.y } { x: out, y: given.from.y } { x: out, y: given.from.y + r }
+      , Straight { x: out, y: given.under - r }
+      , quarterTurn { x: out, y: given.under - r } { x: out, y: given.under } { x: out - r, y: given.under }
+      , Straight { x: back + r, y: given.under }
+      , quarterTurn { x: back + r, y: given.under } { x: back, y: given.under } { x: back, y: given.under - r }
+      , Straight { x: back, y: given.to.y + r }
+      , quarterTurn { x: back, y: given.to.y + r } { x: back, y: given.to.y } given.to
+      ]
+  }
+  where
+  r = given.radius
+  -- down a radius past the source, or past the target where that is
+  -- further on (a ribbon set aside whose target is not behind its source),
+  -- so that the channel always runs back at least two radii
+  out = max (given.from.x + r) (given.to.x + r)
+  back = given.to.x - r
+
+-- | How tightly a line of points turns at its tightest (0.8): the least,
+-- | over its interior points, of the radius of the circle through that
+-- | point and its two neighbours, which for points taken along a circle is
+-- | its radius, and for three in a line is infinite. A line that never
+-- | turns turns no tighter than infinity. A stroke as broad as `b` folds
+-- | over itself on the inside of a turn tighter than `b / 2`. (Measured
+-- | through three points, a short piece between two turns, or a corner
+-- | where two long pieces meet, is read as the circle through them; the
+-- | engines' lines are smooth, so this is what they turn by.)
+tightestTurn :: Array Point -> Number
+tightestTurn points = foldl min infinity (Array.zipWith (\(Tuple a b) c -> radiusAt a b c) (Array.zip points (Array.drop 1 points)) (Array.drop 2 points))
+  where
+  infinity = 1.0 / 0.0
+  radiusAt a b c =
+    let
+      twice = abs (cross a b c)
+    in
+      if twice < 1.0e-9 then infinity else distance a b * distance b c * distance a c / (2.0 * twice)
+
+-- | Whether a line of points never goes back along the flow (0.8): its x
+-- | (`across` of `{ x: 0, y: 1 }`, a flow left to right) or its y (a flow
+-- | top-down) never falls, to within a millionth of a pixel. A ribbon
+-- | whose centre line runs forward so, swept (`sweptPath`), has two sides
+-- | that are the one line moved half its breadth either way across the
+-- | flow, and they never cross.
+runsForward :: Point -> Array Point -> Boolean
+runsForward across points = Array.all identity (Array.zipWith (\a b -> along b >= along a - 1.0e-6) points (Array.drop 1 points))
+  where
+  along p = if across.y /= 0.0 then p.x else p.y

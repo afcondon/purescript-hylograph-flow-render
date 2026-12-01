@@ -116,6 +116,7 @@ module Hylograph.Flow.Render.Unfold
   , Part
   , seams
   , heldTo
+  , filledTo
   ) where
 
 import Prelude
@@ -141,6 +142,7 @@ import Hylograph.Flow.Grouping (Grouping(..))
 import Hylograph.Flow.Render.Engine (Course(..), Direction(..), Engine(..), Layout, Only(..), Picture, Promise(..), Seamed, openPaths, plainPicture)
 import Hylograph.Flow.Render.Measures (thresholds)
 import Hylograph.Flow.Render.Route (Ink(..), Piece(..), Point, Route(..))
+import Hylograph.Flow.Render.Route as Route
 import Hylograph.Flow.Render.Sankey (Metrics, Widths(..), stoodOnEnd, widthOf)
 
 -- | The flow whatever the cut: its grouping, and its projection with no
@@ -220,6 +222,21 @@ heldTo direction metrics length planned = planned { room = planned.room { given 
     TopDown -> metrics.restHeight
   tiers = toNumber planned.room.tiers
   allowed = if planned.room.tiers < 2 then planned.room.wanted else (length - metrics.layerGap - tiers * extent) / (tiers - 1.0)
+
+-- | A plan that uses the length it is given (0.8): as `heldTo`, but the gap
+-- | between tiers is as large as leaves the finest flow's picture as long
+-- | as `length` along the flow, whatever the proportion asks for (never
+-- | less than the metrics' own gap). So the picture is as long as the page
+-- | gives it, in every cut (a coarser cut, with fewer tiers, is shorter:
+-- | its tiers stand where the finest flow's do).
+filledTo :: Direction -> Metrics -> Number -> Plan -> Plan
+filledTo direction metrics length planned = planned { room = planned.room { given = max metrics.layerGap allowed } }
+  where
+  extent = case direction of
+    LeftToRight -> metrics.nodeBreadth
+    TopDown -> metrics.restHeight
+  tiers = toNumber planned.room.tiers
+  allowed = if planned.room.tiers < 2 then planned.room.given else (length - metrics.layerGap - tiers * extent) / (tiers - 1.0)
 
 -- | How broad a group is, closed or open, in pixels; nothing for a group
 -- | that holds no node of the finest flow.
@@ -561,7 +578,7 @@ unfoldingBy planned direction metrics widths whole = Engine
   { name: case direction of
       LeftToRight -> "unfolding"
       TopDown -> "unfolding, top-down"
-  , promises: [ FlowsForward, LayersAligned, WidthsCarried { pixelsPerUnit: metrics.unit, unitsOf: widthOf widths }, StaysWithin ]
+  , promises: [ FlowsForward, LayersAligned, WidthsCarried { pixelsPerUnit: metrics.unit, unitsOf: widthOf widths }, StaysWithin, LiesFlat ]
   , layout: laidOut planned direction metrics widths whole
   }
 
@@ -1028,17 +1045,20 @@ laidOut planned direction metrics widths whole given projection = case direction
     Plain -> Hairline metrics.hairline
     Sankey _ -> if breadthOfEdge place < thresholds.hair then Least thresholds.hair else Band
 
-  -- how far a ribbon turned back swings out beyond a node's side as it
-  -- turns: far enough that its inner edge does not fold over its node
-  -- (a stroke round a turn tighter than itself is a blot)
-  swing :: Int -> Number
-  swing place = max reach (0.7 * breadthOfEdge place)
+  -- the radius of the four turns of a ribbon turned back (0.8): `reach`,
+  -- as far as the room down to its channel allows, and never less than
+  -- half its breadth and a pixel, so that its stroke never folds over
+  -- itself on the inside of a turn (`LiesFlat`). Until 0.8 it was two
+  -- cubic loops whose controls stood out 0.7 of its breadth, which folded
+  -- wherever the drop to its channel was more than about one and a half
+  -- times its breadth
+  turnOf :: Int -> Number -> Number
+  turnOf place room = max (breadthOfEdge place / 2.0 + 1.0) (min reach (room / 2.0))
 
-  -- how far its ink then reaches beyond that side: three quarters of the
-  -- swing (where a cubic with both controls at the swing turns), and half
-  -- its breadth
+  -- how far its ink can then reach beyond a node's side: its largest turn,
+  -- and half its breadth
   outreach :: Int -> Number
-  outreach place = 0.75 * swing place + max (breadthOfEdge place) thresholds.hair / 2.0 + 1.0
+  outreach place = max (breadthOfEdge place / 2.0 + 1.0) reach + max (breadthOfEdge place) thresholds.hair / 2.0 + 1.0
 
   interleave :: forall a. Array a -> Array a -> Array a
   interleave xs ys = Array.concat (Array.zipWith (\x y -> [ x, y ]) xs ys) <> Array.drop (Array.length ys) xs
@@ -1050,16 +1070,13 @@ laidOut planned direction metrics widths whole given projection = case direction
       start = shift { x: routed.backEdge.x0, y: fromMaybe 0.0 (Map.lookup routed.backEdge.index leavingAt) }
       end = shift { x: routed.backEdge.x1, y: fromMaybe 0.0 (Map.lookup routed.backEdge.index enteringAt) }
       channel = routed.channel + sink
-      out = swing routed.backEdge.index
+      line = Route.turnedBack { from: start, to: end, under: channel, radius: turnOf routed.backEdge.index (channel - max start.y end.y) }
     pure
       { index: r.index
       , edge
       , route: Ribbon
-          { from: start
-          , pieces: NonEmptyArray.cons' (Curved { leaving: { x: start.x + out, y: start.y }, arriving: { x: start.x + out, y: channel }, to: { x: start.x, y: channel } })
-              [ Straight { x: end.x, y: channel }
-              , Curved { leaving: { x: end.x - out, y: channel }, arriving: { x: end.x - out, y: end.y }, to: end }
-              ]
+          { from: line.from
+          , pieces: line.pieces
           , breadth: breadthOfEdge routed.backEdge.index
           , ink: inkOf routed.backEdge.index
           }

@@ -138,6 +138,7 @@ module Hylograph.Flow.Render.Sankey
   , widthOf
   , sankey
   , sankeyToward
+  , filling
   , stoodOnEnd
   ) where
 
@@ -216,8 +217,29 @@ sankeyToward direction metrics widths = Engine
   { name: case direction of
       LeftToRight -> "sankey"
       TopDown -> "sankey, top-down"
-  , promises: [ FlowsForward, LayersAligned, WidthsConserved { pixelsPerUnit: metrics.unit, unitsOf: widthOf widths } ]
+  , promises: [ FlowsForward, LayersAligned, WidthsConserved { pixelsPerUnit: metrics.unit, unitsOf: widthOf widths }, LiesFlat ]
   , layout: laidOut direction metrics widths
+  }
+
+-- | The Sankey engine, left to right, using the length it is given (0.8):
+-- | laid out once, and where that is shorter along the flow than `length`,
+-- | again with the gap between layers made as much larger as fills it
+-- | (each of the `n` layers and its margins take a gap, so the gap grows by
+-- | what is missing over `n`). Never closer than the metrics' own gap; a
+-- | picture already as long is as it was. Its promises are the Sankey
+-- | engine's, at the metrics it was laid out with.
+filling :: forall wire. Number -> Metrics -> Widths wire -> Engine wire
+filling length metrics widths = Engine
+  { name: "sankey, filling"
+  , promises: [ FlowsForward, LayersAligned, WidthsConserved { pixelsPerUnit: metrics.unit, unitsOf: widthOf widths }, LiesFlat ]
+  , layout: \given projection ->
+      let
+        once = laidOut LeftToRight metrics widths given projection
+        layers = Array.length (Array.nub (Array.mapMaybe _.layer once.nodes))
+        missing = length - once.width
+      in
+        if layers >= 1 && missing > 0.5 then laidOut LeftToRight (metrics { layerGap = metrics.layerGap + missing / toNumber layers }) widths given projection
+        else once
   }
 
 -- | A box of the Sankey layout to be ordered: a node or a waypoint.
@@ -706,17 +728,22 @@ laidOut direction metrics widths given projection = case direction of
       Array.index routable routed.backEdge.index <#> \r ->
         { index: r.index
         , edge: r.edge
-        , route: Ribbon
-            { from: start
-            , pieces: NonEmptyArray.cons' (Curved { leaving: { x: start.x + reach, y: start.y }, arriving: { x: start.x + reach, y: channel }, to: { x: start.x, y: channel } })
-                [ Straight { x: end.x, y: channel }
-                , Curved { leaving: { x: end.x - reach, y: channel }, arriving: { x: end.x - reach, y: end.y }, to: end }
-                ]
-            , breadth: routed.backEdge.width
-            , ink
-            }
+        , route:
+            let
+              line = Route.turnedBack { from: start, to: end, under: channel, radius: turnFor routed.backEdge.width (channel - max start.y end.y) }
+            in
+              Ribbon { from: line.from, pieces: line.pieces, breadth: routed.backEdge.width, ink }
         , course: Backward
         }
+
+  -- The radius of the four turns of a ribbon turned back (0.8): `reach`,
+  -- as far as the room down to its channel allows, and never less than
+  -- half its breadth and a pixel, so that its stroke never folds over
+  -- itself on the inside of a turn (the promise `LiesFlat`). Until 0.8 a
+  -- ribbon turned back was two cubic loops whose controls stood `reach`
+  -- out, whatever its breadth: one broader than its loop folded.
+  turnFor :: Number -> Number -> Number
+  turnFor breadth room = max (breadth / 2.0 + 1.0) (min reach (room / 2.0))
 
 -- | A layout made left to right, stood on end: x for y in every box and
 -- | every route, so that its columns are rows and it runs top-down. (The

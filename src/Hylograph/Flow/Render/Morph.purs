@@ -41,6 +41,7 @@ module Hylograph.Flow.Render.Morph
   , settled
   , points
   , resampled
+  , resampledRibbon
   , intact
   , opening
   , closing
@@ -58,7 +59,9 @@ import Data.Tuple (Tuple(..))
 import Hylograph.Flow (ElementKey(..), GroupId, ItemId(..), Projection, StepId(..))
 import Hylograph.Flow.Render.Engine (Box, Layout, runAt, runsOf)
 import Hylograph.Flow.Render.Reshape (blend, reshaped)
-import Hylograph.Flow.Render.Route (Point, Route(..), flatten)
+import Data.Array.NonEmpty as NonEmptyArray
+import Hylograph.Flow.Render.Route (Ink(..), Piece(..), Point, Route(..), flatten)
+import Hylograph.Flow.Render.Tree (hairline)
 import Hylograph.Flow.Render.Transition (Stage)
 
 -- | Which way a morph runs.
@@ -134,9 +137,32 @@ smooth t = t * t * (3.0 - 2.0 * t)
 settled :: Boolean -> Number -> Number
 settled reduced part = if reduced then 1.0 else part
 
--- | A layout with every route resampled (`resampled`).
+-- | A layout with every route resampled as a ribbon (`resampledRibbon`).
 resampledLayout :: forall wire. Layout wire -> Layout wire
-resampledLayout laid = laid { edges = laid.edges <#> \e -> e { route = resampled points e.route } }
+resampledLayout laid = laid { edges = laid.edges <#> \e -> e { route = resampledRibbon points e.route } }
+
+-- | A route as a ribbon of `count` points (0.8), as `resampled` places
+-- | them, its pieces straight: a ribbon keeps its breadth and its ink; a
+-- | line (a polyline, a spline) is a ribbon as broad as the tree draws a
+-- | line (`Tree.hairline`), inked as one. So two layouts resampled so blend
+-- | ribbon for ribbon, and a ribbon's breadth goes from what it is in the
+-- | one to what it is in the other (`Reshape.blend`). Until 0.8 every
+-- | route was resampled to a polyline, which is drawn as a line: in a morph
+-- | between two drawings of ribbons every ribbon shrank to a line at once
+-- | and grew again at the end.
+resampledRibbon :: Int -> Route -> Route
+resampledRibbon count route = case resampled count route of
+  Polyline line ->
+    let
+      pieces = NonEmptyArray.fromArray (map Straight (Array.snoc line.through line.to))
+      inked = case route of
+        Ribbon ribbon -> { breadth: ribbon.breadth, ink: ribbon.ink }
+        _ -> { breadth: hairline, ink: Hairline hairline }
+    in
+      case pieces of
+        Just found -> Ribbon { from: line.from, pieces: found, breadth: inked.breadth, ink: inked.ink }
+        Nothing -> route
+  other -> other
 
 -- | A route as a polyline of `count` points (at least two), evenly spaced
 -- | along its length, its two ends where they were.

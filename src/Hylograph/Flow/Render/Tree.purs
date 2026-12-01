@@ -130,6 +130,7 @@ module Hylograph.Flow.Render.Tree
   , roomFor
   , treeWith
   , fitted
+  , leastScale
   , flagInk
   ) where
 
@@ -150,6 +151,7 @@ import Data.Int (toNumber)
 import Data.Int as Int
 import Data.Number (abs, sqrt)
 import Hylograph.Flow.Render.Text (defaultLettering, estimateWidth, heavier, lineHeight)
+import Hylograph.Flow.Render.Measures (legibleLabel)
 import Hylograph.HATS (ElementType(..), Tree, elem, forEach, onClick, onMouseEnter, onMouseLeave, staticStr, withBehaviors)
 import Hylograph.HATS.Friendly as Friendly
 
@@ -477,7 +479,7 @@ fitted width laid inner =
   let
     outerWidth = laid.width + 4.0
     outerHeight = laid.height + 4.0
-    scale = if outerWidth > 0.0 && width > 0.0 then min 1.0 (width / outerWidth) else 1.0
+    scale = if outerWidth > 0.0 && width > 0.0 then max leastScale (min 1.0 (width / outerWidth)) else 1.0
   in
     elem SVG
       [ staticStr "class" "fitted"
@@ -487,6 +489,14 @@ fitted width laid inner =
       , Friendly.height (outerHeight * scale)
       ]
       [ inner ]
+
+-- | The least a fitted tree is scaled by (0.8): the scale at which a label
+-- | of the tree's own size (`defaultLettering.titleSize`, 12) is still
+-- | legible (`Measures.legibleLabel`, 11, part D of the ranked layout's
+-- | plan). Narrower than that, a fitted tree keeps this scale and is wider
+-- | than the width it was given: the page scrolls.
+leastScale :: Number
+leastScale = legibleLabel / defaultLettering.titleSize
 
 -- | Labels within their boxes, and nothing of 0.7's or 0.8's: `tree`'s own
 -- | dress.
@@ -809,7 +819,14 @@ treeWith dress decoration laid =
     let
       line = decoration.edge e.edge
       backward = e.course == Backward
-      swept = decoration.bands == Swept && isBand e && not backward && isBandRibbon e.route
+      -- swept where asked, and where a stroke would fold over itself (0.8):
+      -- only a band whose line runs forward along the flow can be swept
+      -- (its two sides are then the line moved across, and never cross)
+      runsOn = Route.runsForward across (Route.flatten e.route)
+      wouldFold = case e.route of
+        Ribbon ribbon -> Route.tightestTurn (Route.flatten e.route) < ribbon.breadth / 2.0
+        _ -> false
+      swept = isBand e && isBandRibbon e.route && runsOn && not backward && (decoration.bands == Swept || wouldFold)
       -- one pixel across the flow
       across = case laid.direction of
         LeftToRight -> { x: 0.0, y: 1.0 }
@@ -819,6 +836,7 @@ treeWith dress decoration laid =
         elem Path
           ( [ staticStr "class" (classes [ "flow-edge", kindOf e.route, if backward then "flow-backward" else "", if isBand e then "flow-band" else "flow-hairline", if swept then "flow-swept" else "", if notToScale e.route then "flow-not-to-scale" else "", line.className ])
             , staticStr "data-edge" (show e.index)
+            , staticStr "data-breadth" (show (strokeOf e.route))
             , staticStr "data-from" (keyName e.edge.from)
             , staticStr "data-to" (keyName e.edge.to)
             ]
