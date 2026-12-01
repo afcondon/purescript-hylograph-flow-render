@@ -278,11 +278,42 @@ svg.flow[data-direction=left-to-right|top-down]
 
 The ranked engine, its table, the morph to and from a layered layout, and
 the space a drawing takes; see the module headers and the workbench's
-`pages/ranked/REPORT.md`. Unpublished; branch `ranked`. **Breaking**:
-`Promise` gains `RanksInOrder` and `LanesLeast`, `Law` gains `InOrder` and
-`FewestLanes`, `Labels` gains `Fitted`, and `Dress` gains two fields
-(`groupNames`, `beneath`); a `Dress` made from `plainDress` by update needs
-no change.
+`pages/ranked/REPORT.md`, and the flow viewer's `REPORT.md`, whose use
+of this package found the second half of what follows. **Breaking**:
+`Promise` gains `RanksInOrder`, `LanesLeast` and `LiesFlat`, `Law` gains
+`InOrder`, `FewestLanes` and `LyingFlat`, `Labels` gains `Fitted`,
+`Lettering` gains `longWords`, and `Dress` gains three fields
+(`groupNames`, `beneath`, `flagged`); a `Dress` or `Lettering` made from
+`plainDress` or `defaultLettering` by update needs no change. Needs
+hylograph-selection 0.8.0 (a rerender replaces an element of another
+kind) and hylograph-graph 0.3.2 (`Data.Graph.Topological`, which orders
+the ranked rows).
+
+**The abacus** (`Abacus`, `Abacus.Tree`): an engine that draws a quantity
+as a count of small squares, each worth `worthFor` of the flow's unit, so
+a reader counts rather than compares widths. It morphs to and from every
+other engine, outlines open groups, and keeps parallel edges on one wire.
+It promises the general laws, `FlowsForward`, `StaysWithin` and
+`LiesFlat`; not `LayersAligned`, and no width law.
+
+**No band folds** (`LiesFlat`): a band stroked so broad that its bend
+turns tighter than half its breadth folded back past its source (a
+wedge). The tree now sweeps such a band (draws it filled) by itself, and a
+band that turns back is routed on quarter circles at least half its
+breadth across, in the Sankey and unfolding engines alike.
+
+**Space**: `Tree.fitted` never draws below `leastScale` (an 11 px label);
+past that the picture scrolls. `Sankey.bundled` draws the edges between
+one pair of nodes as one ribbon, each edge still its own element (so a
+morph tracks it). `Sankey.filling` and `Unfold.filledTo` use the length
+given. `Lettering.longWords = CutShort` ends a long word with an ellipsis
+rather than breaking it; `Broken` stays the default, so no measured
+picture moves.
+
+**Morphs keep their breadth**: a ribbon stays a ribbon through a morph,
+its breadth easing from one end's to the other's, rather than passing
+through a hairline. `Morph.intact` holds a layout with no edges or no
+nodes to be intact.
 
 **Drawn through the tree** (`Ranked.Tree`): the ranked layout and every
 frame of a morph are drawn by `treeWith`, as every engine's layout is, and
