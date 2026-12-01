@@ -126,12 +126,17 @@ module Hylograph.Flow.Render.Measures
   , squat
   , pictureProportion
   , againstTheFlow
+  , legibleLabel
+  , screenHeight
+  , Space
+  , spaceOf
   ) where
 
 import Prelude
 
 import Data.Array as Array
 import Data.Foldable (foldl, sum)
+import Data.Int (toNumber)
 import Data.Map as Map
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Number (abs, atan2, pi)
@@ -140,6 +145,7 @@ import Data.Tuple (Tuple(..))
 import Hylograph.Flow (Projection)
 import Hylograph.Flow.Render.Engine (Box, Course(..), Direction(..), Layout, PlacedEdge)
 import Hylograph.Flow.Render.Route (Ink(..), Point, Route(..), cross, distance, flatten, turning)
+import Hylograph.Flow.Render.Route as Route
 
 -- | `from`, `to`: the places of the edge's two nodes in `nodes`.
 type DrawnEdge = { from :: Int, to :: Int, points :: Array Point }
@@ -620,3 +626,64 @@ againstTheFlow banded = banded.bands # Array.mapMaybe \band ->
     back = sum (Array.zipWith (\p q -> max 0.0 (along banded.direction p - along banded.direction q)) band.points (Array.drop 1 band.points))
   in
     if back > thresholds.against then Just band.edge else Nothing
+
+-- ---------------------------------------------------------------------------
+-- The space a drawing takes (0.8)
+-- ---------------------------------------------------------------------------
+
+-- | The least label size, in pixels, that is called legible: a guess, here
+-- | to be calibrated (the ranked layout's space test, part D).
+legibleLabel :: Number
+legibleLabel = 11.0
+
+-- | The height of one screen, in pixels, for saying how much a reader
+-- | scrolls: a laptop's window less its browser, a guess.
+screenHeight :: Number
+screenHeight = 800.0
+
+-- | What a drawing costs at a width. `scale`: what it is drawn at to fit
+-- | the width (never more than 1: a drawing is not enlarged); `label`: its
+-- | labels' size at that scale, and whether that is `legible`; `height`:
+-- | its height at that scale, and `screens`, that over `screenHeight`;
+-- | `perElement`: the area it takes, at that scale, for each node;
+-- | `empty`: the share of its area with no ink (nodes, lines, and the
+-- | `ink` the caller says is drawn besides, such as a table's words).
+type Space =
+  { width :: Number
+  , scale :: Number
+  , label :: Number
+  , legible :: Boolean
+  , height :: Number
+  , screens :: Number
+  , perElement :: Number
+  , empty :: Number
+  }
+
+-- | The space a layout takes when fitted to a width. `label`: its labels'
+-- | size unscaled; `stroke`: the breadth a line is drawn at where it is no
+-- | band; `ink`: the area, unscaled, of what is drawn that is no node and
+-- | no line (words outside the nodes).
+spaceOf :: forall wire. { width :: Number, label :: Number, stroke :: Number, ink :: Number } -> Layout wire -> Space
+spaceOf given laid =
+  { width: given.width
+  , scale
+  , label
+  , legible: label >= legibleLabel
+  , height
+  , screens: height / screenHeight
+  , perElement: if Array.null laid.nodes then 0.0 else scale * scale * whole / toNumber (Array.length laid.nodes)
+  , empty: if whole > 0.0 then max 0.0 (1.0 - inked / whole) else 0.0
+  }
+  where
+  scale = if laid.width > 0.0 then min 1.0 (given.width / laid.width) else 1.0
+  label = given.label * scale
+  height = laid.height * scale
+  whole = laid.width * laid.height
+  boxes = sum (laid.nodes <#> \n -> n.box.width * n.box.height)
+  lines = sum (laid.edges <#> \placed -> case placed.route of
+    Ribbon ribbon -> case ribbon.ink of
+      Band -> Route.length placed.route * ribbon.breadth
+      Hairline stroke -> Route.length placed.route * stroke
+      Least stroke -> Route.length placed.route * stroke
+    _ -> Route.length placed.route * given.stroke)
+  inked = min whole (boxes + lines + given.ink)

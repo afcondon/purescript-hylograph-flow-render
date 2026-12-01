@@ -112,22 +112,29 @@ module Hylograph.Flow.Render.Laws
   , acyclic
   , varied
   , meeting
+  , Crossing
+  , lanesAcross
+  , inOrder
+  , fewestLanes
   ) where
 
 import Prelude
 
 import Data.Array as Array
 import Data.Array.NonEmpty as NonEmptyArray
-import Data.Foldable (all, any, sum)
+import Data.Foldable (all, any, foldl, sum)
 import Data.Int (toNumber)
+import Data.Int as Int
+import Data.Map as Map
+import Data.Maybe (fromMaybe)
 import Data.Graph.Algorithms (isDAG, mkSimpleGraph)
 import Data.Maybe (Maybe(..))
 import Data.Number (abs, isFinite)
 import Data.Set as Set
 import Data.String as String
 import Data.Tuple (Tuple(..))
-import Hylograph.Flow (GroupId, Projection)
-import Hylograph.Flow.Render.Engine (Box, Conservation, Course(..), Direction(..), Engine, Layout, Picture, PlacedEdge, PlacedNode, PlacedOutline, PortFlow(..), Promise(..), Scaling, Side(..), openPaths, plainPicture, portPoint, promises, run, scaledBreadth)
+import Hylograph.Flow (ElementKey(..), GroupId, ItemId, Projection, StepId)
+import Hylograph.Flow.Render.Engine (Box, Conservation, Course(..), Direction(..), Engine, Layout, Picture, PlacedEdge, PlacedNode, PlacedOutline, PortFlow(..), Promise(..), Ranking, Scaling, Side(..), openPaths, plainPicture, portPoint, promises, rowOfBox, run, scaledBreadth)
 import Hylograph.Flow.Render.Measures as Measures
 import Hylograph.Flow.Render.Route (Ink(..), Point, Route(..))
 import Hylograph.Flow.Render.Route as Route
@@ -152,6 +159,8 @@ data Law
   | Scaled
   | Carried
   | InkWithin
+  | InOrder
+  | FewestLanes
 
 derive instance Eq Law
 derive instance Ord Law
@@ -174,6 +183,8 @@ instance Show Law where
     Scaled -> "Scaled"
     Carried -> "Carried"
     InkWithin -> "InkWithin"
+    InOrder -> "InOrder"
+    FewestLanes -> "FewestLanes"
 
 -- | What is wrong, and which law it is against.
 type Fault = { law :: Law, words :: String }
@@ -196,6 +207,8 @@ lawOf = case _ of
   WidthsScaled _ -> Scaled
   WidthsCarried _ -> Carried
   StaysWithin -> InkWithin
+  RanksInOrder _ -> InOrder
+  LanesLeast _ -> FewestLanes
 
 -- | No path of edges returns to where it began (an edge from a node to
 -- | itself is such a path).
@@ -470,6 +483,8 @@ promiseFaults promise given projection laid = map (\words -> { law: lawOf promis
   KeepsFixed -> kept
   WidthsScaled scaling -> scaled scaling
   StaysWithin -> inkWithin
+  RanksInOrder ranking -> inOrder ranking laid
+  LanesLeast ranking -> fewestLanes ranking laid
   where
   -- how far along the flow, and across it, a point is
   along :: Point -> Number
@@ -623,3 +638,109 @@ promiseFaults promise given projection laid = map (\words -> { law: lawOf promis
       LeftToRight, Just set -> heightOf given.lettering set
       TopDown, Just set -> breadthOf given.lettering set
       _, Nothing -> 0.0
+
+-- ---------------------------------------------------------------------------
+-- The ranked layout's laws (0.8)
+-- ---------------------------------------------------------------------------
+
+-- | Of a ranked layout, its rows read from its boxes: for each row, the
+-- | nodes in it.
+rowsOfLayout :: forall wire. Ranking -> Layout wire -> Map.Map Int (Array PlacedNode)
+rowsOfLayout ranking laid = Map.fromFoldableWith (flip (<>)) (laid.nodes <#> \n -> Tuple (rowOfBox ranking n.box) [ n ])
+
+-- | `RanksInOrder`'s law: see `Engine.Promise`. A row of more than one
+-- | node has one node that every other is written by (its items folded
+-- | in); every edge not turned back goes to a later row, or to a node its
+-- | source shares a row with; and the key, where there is one, does not
+-- | fall from one row to the next (read at the node of each row that the
+-- | others are folded into).
+inOrder :: forall wire. Ranking -> Layout wire -> Array String
+inOrder ranking laid = shared <> backwards <> keyed
+  where
+  rows = rowsOfLayout ranking laid
+  rowOfKey = Map.fromFoldable (Array.reverse laid.nodes <#> \n -> Tuple n.node.key (rowOfBox ranking n.box))
+  writes = Set.fromFoldable (laid.edges <#> \e -> Tuple e.edge.from e.edge.to)
+  -- the node of a row that every other in it is written by
+  leadOf found = Array.find (\lead -> all (\other -> other.index == lead.index || (isItem other.node.key && Set.member (Tuple lead.node.key other.node.key) writes)) found) found
+  isItem = case _ of
+    ItemKey _ -> true
+    _ -> false
+  shared = Array.concat $ (Map.toUnfoldable rows :: Array (Tuple Int (Array PlacedNode))) <#> \(Tuple row found) ->
+    if Array.length found <= 1 then [] else case leadOf found of
+      Just _ -> []
+      Nothing -> [ "row " <> show row <> " holds " <> show (Array.length found) <> " nodes, and they are not one step and the items it writes" ]
+  backwards = laid.edges # Array.mapMaybe \e -> case e.course, Map.lookup e.edge.from rowOfKey, Map.lookup e.edge.to rowOfKey of
+    Forward, Just from, Just to | to < from || (to == from && not (Set.member (Tuple e.edge.from e.edge.to) writes && isItem e.edge.to)) -> Just (describeEdge e <> " is drawn forward and goes from row " <> show from <> " to row " <> show to)
+    _, _, _ -> Nothing
+  keyed = case ranking.key of
+    Nothing -> []
+    Just keyOf ->
+      let
+        leads = Array.mapMaybe (\(Tuple row found) -> leadOf found <#> \lead -> { row, lead }) (Map.toUnfoldable rows)
+      in
+        Array.catMaybes $ Array.zipWith
+          ( \earlier later ->
+              if keyOf later.lead.node.key < keyOf earlier.lead.node.key then Just ("row " <> show later.row <> " (" <> describe later.lead <> ") has a key before row " <> show earlier.row <> "'s")
+              else Nothing
+          )
+          leads
+          (Array.drop 1 leads)
+
+-- | Across one boundary between rows (`boundary` b is under row b): how
+-- | many lanes the edges crossing it stand in, and how many bundles are
+-- | alive there (a bundle is the edges leaving one row; an edge turned back
+-- | is a bundle of its own).
+type Crossing = { boundary :: Int, lanes :: Int, bundles :: Int }
+
+-- | Every boundary some edge crosses, read from the routes' geometry
+-- | (lanes) and from the rows of the edges' ends (bundles). An edge whose
+-- | two ends share a row crosses nothing.
+lanesAcross :: forall wire. Ranking -> Layout wire -> Array Crossing
+lanesAcross ranking laid = Array.fromFoldable (Map.keys counted) <#> \boundary ->
+  let
+    found = fromMaybe { lanes: Set.empty, bundles: Set.empty } (Map.lookup boundary counted)
+  in
+    { boundary, lanes: Set.size found.lanes, bundles: Set.size found.bundles }
+  where
+  rowOfKey = Map.fromFoldable (Array.reverse laid.nodes <#> \n -> Tuple n.node.key (rowOfBox ranking n.box))
+  boundaryY b = ranking.top + toNumber (b + 1) * ranking.rowHeight
+  place x = Int.round (x * 100.0)
+
+  -- each crossing edge: its bundle, and every (boundary, x) its line is at
+  marks = laid.edges # Array.concatMap \e -> case Map.lookup e.edge.from rowOfKey, Map.lookup e.edge.to rowOfKey of
+    Just from, Just to | from /= to ->
+      let
+        bundle = if e.course == Forward && from < to then "row " <> show from else "edge " <> show e.index
+        points = Route.flatten e.route
+      in
+        Array.concat (Array.zipWith (crossed bundle) points (Array.drop 1 points))
+    _, _ -> []
+
+  crossed bundle a b =
+    let
+      low = min a.y b.y
+      high = max a.y b.y
+      first = Int.ceil ((low - ranking.top) / ranking.rowHeight - 1.0 - 1.0e-9)
+      last = Int.floor ((high - ranking.top) / ranking.rowHeight - 1.0 + 1.0e-9)
+      xAt y = if abs (b.y - a.y) < 1.0e-9 then a.x else a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)
+    in
+      if last < first || abs (b.y - a.y) < 1.0e-9 then []
+      else Array.range first last <#> \boundary -> { boundary, x: place (xAt (boundaryY boundary)), bundle }
+
+  counted = foldl
+    ( \acc mark -> Map.alter
+        ( \was -> Just case was of
+            Nothing -> { lanes: Set.singleton mark.x, bundles: Set.singleton mark.bundle }
+            Just found -> { lanes: Set.insert mark.x found.lanes, bundles: Set.insert mark.bundle found.bundles }
+        )
+        mark.boundary
+        acc
+    )
+    Map.empty
+    marks
+
+-- | `LanesLeast`'s law: at every boundary, as many lanes as bundles.
+fewestLanes :: forall wire. Ranking -> Layout wire -> Array String
+fewestLanes ranking laid = lanesAcross ranking laid # Array.mapMaybe \crossing ->
+  if crossing.lanes == crossing.bundles then Nothing
+  else Just ("under row " <> show crossing.boundary <> " " <> show crossing.bundles <> " bundles are alive and the edges stand in " <> show crossing.lanes <> " lanes")

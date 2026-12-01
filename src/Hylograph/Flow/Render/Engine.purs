@@ -95,6 +95,8 @@ module Hylograph.Flow.Render.Engine
   , Conservation
   , Scaling
   , scaledBreadth
+  , Ranking
+  , rowOfBox
   , Promise(..)
   , Engine(..)
   , run
@@ -107,6 +109,7 @@ import Prelude
 
 import Data.Array as Array
 import Data.Foldable (foldl)
+import Data.Int as Int
 import Data.Map as Map
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Number (isFinite)
@@ -354,6 +357,16 @@ type Scaling wire = { pixelsPerUnit :: Number, least :: Number, unitsOf :: Edge 
 scaledBreadth :: forall wire. Scaling wire -> Number -> Number
 scaledBreadth scaling units = max scaling.least (scaling.pixelsPerUnit * (if isFinite units && units > 0.0 then units else 0.0))
 
+-- | What the laws of a ranked layout (`Hylograph.Flow.Render.Ranked`, 0.8)
+-- | need and no layout holds: how tall a row is and where the first one
+-- | begins, so that a node's row can be read from its box
+-- | (`rowOfBox`), and the key the rows were told to be ordered by, if any.
+type Ranking = { rowHeight :: Number, top :: Number, key :: Maybe (ElementKey -> Number) }
+
+-- | The row a box stands in under a ranking: the row its middle is in.
+rowOfBox :: Ranking -> Box -> Int
+rowOfBox ranking box = Int.floor ((box.y + box.height / 2.0 - ranking.top) / ranking.rowHeight)
+
 -- | A law that holds of some engines' layouts and not of every layout; an
 -- | engine lists the ones it keeps. What each says exactly is in
 -- | `Hylograph.Flow.Render.Laws`.
@@ -379,6 +392,17 @@ scaledBreadth scaling units = max scaling.least (scaling.pixelsPerUnit * (if isF
 -- |   abreast, which can be more than crosses its boundary.
 -- | - `StaysWithin` (0.7): the ink of every route is inside the picture,
 -- |   a ribbon turned back and broad among them.
+-- | - `RanksInOrder` (0.8): one element to a row (an item folded into the
+-- |   step that writes it shares that step's row, and nothing else does);
+-- |   every edge not turned back runs from a row to a later one (or, into
+-- |   a folded item, within its writer's row); and where the ranking has a
+-- |   key, the rows' keys never fall down the page.
+-- | - `LanesLeast` (0.8): across every boundary between two rows, the
+-- |   edges crossing it stand in exactly as many lanes (distinct places
+-- |   across the page) as there are bundles alive there, a bundle being
+-- |   the edges leaving one row; so the widest boundary's lanes are the
+-- |   most bundles alive anywhere, which for a fixed order is the least
+-- |   any drawing can use.
 data Promise wire
   = FlowsForward
   | LayersAligned
@@ -388,6 +412,8 @@ data Promise wire
   | WidthsScaled (Scaling wire)
   | WidthsCarried (Conservation wire)
   | StaysWithin
+  | RanksInOrder Ranking
+  | LanesLeast Ranking
 
 -- | A layout engine: what it is called, what it promises of every layout it
 -- | makes, and the making.
