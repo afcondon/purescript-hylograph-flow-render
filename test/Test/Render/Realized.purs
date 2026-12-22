@@ -27,7 +27,7 @@ import Data.Maybe (Maybe(..))
 import Data.String (Pattern(..), split)
 import Data.Traversable (traverse)
 import Effect (Effect)
-import Hylograph.HATS (Attr(..), ElementType, Enumeration(..), ThunkedBehavior(..), Tree(..), runSomeFold)
+import Hylograph.HATS (Attr(..), ElementType, Enumeration(..), ThunkedBehavior(..), Tree(..), runLazy, runSomeFold)
 
 newtype Realized = Realized
   { element :: ElementType
@@ -45,17 +45,16 @@ realize = case _ of
   Elem e -> traverse realize e.children <#> \within ->
     [ Realized
         { element: e.elemType
-        , attributes: e.attrs <#> case _ of
-            StaticAttr name value -> { name, value }
-            ThunkedAttr name value -> { name, value: value unit }
+        , attributes: e.attrs <#> \(Attr _ name value) -> { name, value }
         , behaviors: e.behaviors
         , children: Array.concat within
         }
     ]
   MkFold someFold -> runSomeFold someFold \spec -> case spec.enumerate of
     FromArray items -> Array.concat <$> traverse (realize <<< spec.template) items
-    WithContext items -> Array.concat <$> traverse (realize <<< spec.template <<< _.datum) items
     FromTree _ -> Left ("the fold " <> show spec.name <> " is over a tree, which this reading does not follow")
+  Fragment trees -> Array.concat <$> traverse realize trees
+  MkLazy someLazy -> realize (runLazy someLazy)
 
 -- | An attribute's value; the last said, as in a DOM.
 attribute :: String -> Realized -> Maybe String
