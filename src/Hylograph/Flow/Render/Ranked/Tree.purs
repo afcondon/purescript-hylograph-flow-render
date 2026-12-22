@@ -111,7 +111,7 @@ tableTree notify laid found =
     [ staticStr "class" "flow-table"
     , staticStr "opacity" (show found.shown)
     ]
-    [ forEach "flow-table-rows" Group t.rows rowKey rowMark ]
+    [ forEach "flow-table-rows" t.rows rowKey rowMark ]
   where
   t = found.table
 

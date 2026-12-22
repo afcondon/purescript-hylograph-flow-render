@@ -521,28 +521,28 @@ treeWith dress decoration laid =
     , Friendly.height (laid.height + 4.0)
     ]
     ( [ elem Group [ staticStr "class" "flow-outlines" ]
-          [ forEach "flow-outlines" Group runs (\found -> groupName found.outline.group <> (if found.run == 0 then "" else "#" <> show found.run)) outlineMark ]
+          [ forEach "flow-outlines" runs (\found -> groupName found.outline.group <> (if found.run == 0 then "" else "#" <> show found.run)) outlineMark ]
       ]
         -- (0.8) always there, empty or not, so that every tree has the
         -- same layers in the same places: a HATS rerender matches an
         -- element to the one at its place among its siblings, whatever it
         -- is, so a layer that came and went with its content would put the
         -- next tree's edges into this tree's ties
-        <> [ elem Group [ staticStr "class" "flow-ties" ] [ forEach "flow-ties" Path ties _.key tieMark ] ]
+        <> [ elem Group [ staticStr "class" "flow-ties" ] [ forEach "flow-ties" ties _.key tieMark ] ]
         <> [ elem Group [ staticStr "class" "flow-beneath" ] dress.beneath ]
         <>
           [ elem Group [ staticStr "class" "flow-edges" ]
-              [ forEach "flow-edges" Path laid.edges (show <<< _.index) edgeMark ]
+              [ forEach "flow-edges" laid.edges (show <<< _.index) edgeMark ]
           ]
-        <> (if dress.marks then [ elem Group [ staticStr "class" "flow-marks" ] [ forEach "flow-marks" Path marked (show <<< _.index) markOf ] ] else [])
+        <> (if dress.marks then [ elem Group [ staticStr "class" "flow-marks" ] [ forEach "flow-marks" marked (show <<< _.index) markOf ] ] else [])
         <>
           [ elem Group [ staticStr "class" "flow-nodes" ]
-              [ forEach "flow-nodes" Group laid.nodes (\n -> show n.index <> " " <> keyName n.node.key) nodeMark ]
+              [ forEach "flow-nodes" laid.nodes (\n -> show n.index <> " " <> keyName n.node.key) nodeMark ]
           ]
         <>
           -- (0.8) always there, as the ties and beneath are
           [ elem Group [ staticStr "class" "flow-flags" ]
-              [ forEach "flow-flags" Path flags _.id flagMark ]
+              [ forEach "flow-flags" flags _.id flagMark ]
           ]
     )
   where
