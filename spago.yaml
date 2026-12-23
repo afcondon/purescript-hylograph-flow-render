@@ -10,7 +10,7 @@ package:
     (layered, Sankey, columns, unfolding), laws and measures of any engine's
     layout, and one HATS tree of it.
   publish:
-    version: 0.8.0
+    version: 0.9.0
     license: MIT
     location:
       githubOwner: afcondon
